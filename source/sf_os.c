@@ -18,14 +18,19 @@ sf_public sf_bool sf_os_is_path_separator(char c) {
 sf_private struct sf_string sf_os_path_to_local(struct sf_arena *arena, struct sf_string path) {
 #if SF_ENV_OS_WINDOWS
 	u32 i = 0;
-	struct sf_string result = sf_string_clone(arena, path);
-
-	if (!result.data || !result.size)
+	struct sf_string result = {0};
+	char *data = sf_arena_allocate(arena, path.size);
+	
+	if (!data)
 		return result;
 
 	for (i = 0; i < result.size; ++i) {
-		result.data[i] = result.data[i] == '/' ? '\\' : result.data[i];
+		data[i] = result.data[i] == '/' ? '\\' : result.data[i];
 	}
+
+	result.data = data;
+	result.size = path.size;
+
 	return result;
 #else
 	SF_UNUSED(arena);
