@@ -138,14 +138,14 @@ typedef u32 sf_graphics_command_buffer_usage_flags;
 
 struct sf_graphics_device;
 
-typedef void (*sf_graphics_init_surface_callback)(void *data, struct sf_graphics_device *device);
+typedef void (*sf_graphics_create_surface_callback)(void *data, struct sf_graphics_device *device);
 typedef void (*sf_graphics_request_surface_dimensions_callback)(void *data, u32 *width, u32 *height);
 
-struct sf_graphics_init_device_info {
+struct sf_graphics_device_create_info {
 	struct sf_string application_name;
 
 	void *plataform_data;
-	sf_graphics_init_surface_callback init_surface;
+	sf_graphics_create_surface_callback create_surface;
 	sf_graphics_request_surface_dimensions_callback request_surface_dimensions;
 
 	struct {
@@ -165,7 +165,7 @@ struct sf_graphics_init_device_info {
 };
 
 struct sf_graphics_device {
-	struct sf_graphics_init_device_info info;
+	struct sf_graphics_device_create_info info;
 
 	struct {
 		VkAllocationCallbacks const *allocation_callbacks;
@@ -208,7 +208,7 @@ struct sf_graphics_memory_allocation {
 };
 
 
-struct sf_graphics_init_image_info {
+struct sf_graphics_image_create_info {
 	enum sf_graphics_image_type type;
 	sf_graphics_image_usage_flags usage;
 	enum sf_graphics_format format;
@@ -224,7 +224,7 @@ struct sf_graphics_init_image_info {
 };
 
 struct sf_graphics_image {
-	struct sf_graphics_init_image_info info;
+	struct sf_graphics_image_create_info info;
 
 	struct sf_graphics_memory_allocation *memory;
 
@@ -236,7 +236,7 @@ struct sf_graphics_image {
 	} vk;
 };
 
-struct sf_graphics_init_buffer_info {
+struct sf_graphics_buffer_create_info {
 	u64 size;
 	u64 uniform_struct_size;
 	sf_graphics_buffer_usage_flags usage;
@@ -245,7 +245,7 @@ struct sf_graphics_init_buffer_info {
 
 
 struct sf_graphics_buffer {
-	struct sf_graphics_init_buffer_info info;
+	struct sf_graphics_buffer_create_info info;
 
 	void *cpu_mapped_data;
 	sf_bool is_dynamic;
@@ -310,7 +310,7 @@ struct sf_graphics_clear_value {
 	union sf_graphics_clear_value_data data;
 };
 
-struct sf_graphics_init_swapchain_info {
+struct sf_graphics_swapchain_create_info {
 	u32 requested_image_count;
 	sf_bool requested_enable_vsync;
 	enum sf_graphics_sample_count sample_count;
@@ -319,7 +319,7 @@ struct sf_graphics_init_swapchain_info {
 };
 
 struct sf_graphics_swapchain {
-	struct sf_graphics_init_swapchain_info info;
+	struct sf_graphics_swapchain_create_info info;
 
 	u32 width;
 	u32 height;
@@ -349,7 +349,7 @@ struct sf_graphics_swapchain {
 	} vk;
 };
 
-struct sf_graphics_init_render_target_info {
+struct sf_graphics_render_target_create_info {
 	u32 width; 
 	u32 height; 
 	enum sf_graphics_format color_attachment_format; 
@@ -365,7 +365,7 @@ struct sf_graphics_init_render_target_info {
 };
 
 struct sf_graphics_render_target {
-	struct sf_graphics_init_render_target_info info;
+	struct sf_graphics_render_target_create_info info;
 
 	struct sf_graphics_image *color_attachment;
 	struct sf_graphics_image *resolve_attachment;
@@ -414,7 +414,7 @@ struct sf_graphics_vertex_layout {
 	struct sf_graphics_vertex_layout_attribute attributes[SF_GRAPHICS_MAX_VERTEX_LAYOUT_ATTRIBUTE_COUNT];
 };
 
-struct sf_graphics_init_pipeline_info {
+struct sf_graphics_pipeline_create_info {
 	struct sf_graphics_vertex_layout vertex_layout;
 	struct sf_graphics_render_target const *reference_render_target; // Set as NULL to use default render target
 	struct sf_graphics_shader const *vertex_shader;
@@ -423,7 +423,7 @@ struct sf_graphics_init_pipeline_info {
 
 
 struct sf_graphics_pipeline {
-	struct sf_graphics_init_pipeline_info info;
+	struct sf_graphics_pipeline_create_info info;
 
 	struct {
 		VkPipeline pipeline;
@@ -432,17 +432,17 @@ struct sf_graphics_pipeline {
 
 
 
-struct sf_graphics_init_context_info {
+struct sf_graphics_context_create_info {
 	struct sf_arena *arena;
 	
 	u32 buffering_count;
 	
-	struct sf_graphics_init_device_info device_info;
-	struct sf_graphics_init_swapchain_info swapchain_info;
+	struct sf_graphics_device_create_info device_info;
+	struct sf_graphics_swapchain_create_info swapchain_info;
 };
 
 struct sf_graphics_context {
-	struct sf_graphics_init_context_info info;
+	struct sf_graphics_context_create_info info;
 
 	struct sf_arena arena;
 
@@ -479,25 +479,25 @@ struct sf_graphics_vertex_33 {
 };
 
 
-sf_public struct sf_graphics_context *sf_graphics_init_context(struct sf_arena *arena, struct sf_graphics_init_context_info *init_info);
-sf_public void sf_graphics_deinit_context(struct sf_graphics_context *context);
+sf_public struct sf_graphics_context *sf_graphics_create_context(struct sf_arena *arena, struct sf_graphics_context_create_info *create_info);
+sf_public void sf_graphics_destroy_context(struct sf_graphics_context *context);
 
 sf_public void sf_graphics_begin_frame(struct sf_graphics_context *context);
 sf_public void sf_graphics_end_frame(struct sf_graphics_context *context);
 
-sf_public struct sf_graphics_pipeline *sf_graphics_init_pipeline(struct sf_graphics_context *context, struct sf_graphics_init_pipeline_info const *info);
-sf_public void sf_graphics_deinit_pipeline(struct sf_graphics_context *context, struct sf_graphics_pipeline *pipeline);
+sf_public struct sf_graphics_pipeline *sf_graphics_create_pipeline(struct sf_graphics_context *context, struct sf_graphics_pipeline_create_info const *info);
+sf_public void sf_graphics_destroy_pipeline(struct sf_graphics_context *context, struct sf_graphics_pipeline *pipeline);
 
-sf_public struct sf_graphics_image *sf_graphics_init_image(struct sf_graphics_context *context, struct sf_graphics_init_image_info const *info);
-sf_public void sf_graphics_deinit_image(struct sf_graphics_context *context, struct sf_graphics_image *image);
+sf_public struct sf_graphics_image *sf_graphics_create_image(struct sf_graphics_context *context, struct sf_graphics_image_create_info const *info);
+sf_public void sf_graphics_destroy_image(struct sf_graphics_context *context, struct sf_graphics_image *image);
 
-sf_public struct sf_graphics_buffer *sf_graphics_init_buffer(struct sf_graphics_context *context, struct sf_graphics_init_buffer_info const *info);
-sf_public void sf_graphics_deinit_buffer(struct sf_graphics_context *context, struct sf_graphics_buffer *buffer);
+sf_public struct sf_graphics_buffer *sf_graphics_create_buffer(struct sf_graphics_context *context, struct sf_graphics_buffer_create_info const *info);
+sf_public void sf_graphics_destroy_buffer(struct sf_graphics_context *context, struct sf_graphics_buffer *buffer);
 
 
-sf_public struct sf_graphics_shader *sf_graphics_init_shader(struct sf_graphics_context *context, u64 spirv_code_size_in_bytes, void const *spirv_code);
-sf_public struct sf_graphics_shader *sf_graphics_init_shader_from_file(struct sf_arena *arena, struct sf_graphics_context *context, struct sf_string path);
-sf_public void sf_graphics_deinit_shader(struct sf_graphics_context *context, struct sf_graphics_shader *shader);
+sf_public struct sf_graphics_shader *sf_graphics_create_shader(struct sf_graphics_context *context, u64 spirv_code_size_in_bytes, void const *spirv_code);
+sf_public struct sf_graphics_shader *sf_graphics_create_shader_from_file(struct sf_arena *arena, struct sf_graphics_context *context, struct sf_string path);
+sf_public void sf_graphics_destroy_shader(struct sf_graphics_context *context, struct sf_graphics_shader *shader);
 
 sf_public void sf_graphics_command_bind_pipeline_to_current_frame(struct sf_graphics_context *context, struct sf_graphics_pipeline *pipeline);
 

@@ -98,7 +98,7 @@ sf_private void sf_os_glfw_framebuffer_resize_callback(GLFWwindow *glfw_window, 
 	window->height = height;
 }
 
-sf_public struct sf_os_window *sf_os_init_window(struct sf_arena *arena, u32 width, u32 height, struct sf_string title) {
+sf_public struct sf_os_window *sf_os_create_window(struct sf_arena *arena, u32 width, u32 height, struct sf_string title) {
 	struct sf_string null_terminated_title = {0};
 	struct sf_os_window *window = NULL;
 
@@ -132,11 +132,11 @@ sf_public struct sf_os_window *sf_os_init_window(struct sf_arena *arena, u32 wid
 	return window;
 
 error:
-	sf_os_deinit_window(window);
+	sf_os_destroy_window(window);
 	return NULL;
 }
 
-sf_public void sf_os_deinit_window(struct sf_os_window *window) {
+sf_public void sf_os_destroy_window(struct sf_os_window *window) {
 	if (!window)
 		return;
 
@@ -184,7 +184,7 @@ sf_private void sf_os_request_surface_dimension(void *data, u32 *width, u32 *hei
 	*height = (u32)window->height;
 }
 
-sf_public void sf_os_fill_graphics_init_context_info(struct sf_arena *arena, struct sf_os_window *window, struct sf_graphics_init_context_info *info) {
+sf_public void sf_os_fill_graphics_context_create_info(struct sf_arena *arena, struct sf_os_window *window, struct sf_graphics_context_create_info *info) {
 	u32 base_instance_extension_count = 0;
 	char const **base_instance_extensions = NULL;
 
@@ -205,7 +205,7 @@ sf_public void sf_os_fill_graphics_init_context_info(struct sf_arena *arena, str
 	info->buffering_count = 2;
 	info->device_info.application_name = SF_STRING("test sf application!");
 	info->device_info.plataform_data = window;
-	info->device_info.init_surface = sf_os_init_graphics_surface;
+	info->device_info.create_surface = sf_os_init_graphics_surface;
 	info->device_info.request_surface_dimensions = sf_os_request_surface_dimension;
 	info->device_info.vk.request_enable_validation_layers = SF_TRUE;
 	info->device_info.vk.allocation_callbacks = NULL;

@@ -284,12 +284,12 @@ sf_private void sf_graphics_vulkan_find_suitable_queue_family_indices(struct sf_
 	}
 }
 
-sf_private VkPhysicalDevice sf_graphics_vulkan_find_suitable_physical_device(struct sf_arena *arena, VkInstance vk_instance, VkSurfaceKHR vk_surface, struct sf_graphics_init_device_info const *init_info, struct sf_graphics_vulkan_family_indices *out_families) {
+sf_private VkPhysicalDevice sf_graphics_vulkan_find_suitable_physical_device(struct sf_arena *arena, VkInstance vk_instance, VkSurfaceKHR vk_surface, struct sf_graphics_device_create_info const *create_info, struct sf_graphics_vulkan_family_indices *out_families) {
 	u32 i = 0;
 	VkPhysicalDevice last_candidate = VK_NULL_HANDLE;
 	struct sf_graphics_physical_device_array physical_devices = {0};
 
-	if (!arena || !vk_instance || !vk_surface || !init_info || !out_families)
+	if (!arena || !vk_instance || !vk_surface || !create_info || !out_families)
 		return VK_NULL_HANDLE;
 
 	out_families->graphics_queue_family_index = (u32)-1;
@@ -312,7 +312,7 @@ sf_private VkPhysicalDevice sf_graphics_vulkan_find_suitable_physical_device(str
 		if (out_families->graphics_queue_family_index == (u32)-1 || out_families->present_queue_family_index == (u32)-1)
 			continue;
 
-		if (!sf_graphics_vulkan_are_device_extensions_available(arena, device, init_info->vk.device_extension_count, init_info->vk.device_extensions))
+		if (!sf_graphics_vulkan_are_device_extensions_available(arena, device, create_info->vk.device_extension_count, create_info->vk.device_extensions))
 			continue;
 
 		if (properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
@@ -327,7 +327,7 @@ sf_private VkPhysicalDevice sf_graphics_vulkan_find_suitable_physical_device(str
 	return last_candidate;
 }
 
-sf_private void sf_graphics_deinit_device(struct sf_graphics_device *device) {
+sf_private void sf_graphics_destroy_device(struct sf_graphics_device *device) {
 	if (device) {
 		if (device->vk.device) {
 			if (device->vk.global_descriptor_pool) {
@@ -381,31 +381,31 @@ sf_private void sf_graphics_deinit_device(struct sf_graphics_device *device) {
 	}
 }
 
-sf_private struct sf_graphics_device *sf_graphics_init_device(struct sf_arena *arena, struct sf_graphics_init_device_info const *init_info) {
+sf_private struct sf_graphics_device *sf_graphics_create_device(struct sf_arena *arena, struct sf_graphics_device_create_info const *create_info) {
 	u32 vk_api_version = 0;
 	u32 vk_required_api_version = VK_MAKE_API_VERSION(0, 1, 0, 0);
 	struct sf_string null_terminated_app_name = {0};
 	struct sf_graphics_device *device = NULL;
 
-	if (!arena || !init_info)
+	if (!arena || !create_info)
 		return NULL;
 
 	device = sf_arena_allocate(arena, sizeof(*device));
 	if (!device)
 		return NULL;
 	
-	device->info = *init_info;
-	device->vk.allocation_callbacks = init_info->vk.allocation_callbacks;
+	device->info = *create_info;
+	device->vk.allocation_callbacks = create_info->vk.allocation_callbacks;
 
 	vkEnumerateInstanceVersion(&vk_api_version);
 	if (vk_api_version < vk_required_api_version)
 		goto error;
 
-	null_terminated_app_name = sf_string_null_terminate(arena, init_info->application_name);
+	null_terminated_app_name = sf_string_null_terminate(arena, create_info->application_name);
 	if (!null_terminated_app_name.data || !null_terminated_app_name.size)
 		goto error;
 
-	if (!sf_graphics_vulkan_are_instance_extensions_available(arena, init_info->vk.instance_extension_count, init_info->vk.instance_extensions))
+	if (!sf_graphics_vulkan_are_instance_extensions_available(arena, create_info->vk.instance_extension_count, create_info->vk.instance_extensions))
 		goto error;
 
 	{
@@ -428,10 +428,10 @@ sf_private struct sf_graphics_device *sf_graphics_init_device(struct sf_arena *a
 		instance_info.flags = 0;
 #endif
 		instance_info.pApplicationInfo = &app_info;
-		instance_info.enabledLayerCount = init_info->vk.instance_layer_count;
-		instance_info.ppEnabledLayerNames = init_info->vk.instance_layers;
-		instance_info.enabledExtensionCount = init_info->vk.instance_extension_count;
-		instance_info.ppEnabledExtensionNames = init_info->vk.instance_extensions;
+		instance_info.enabledLayerCount = create_info->vk.instance_layer_count;
+		instance_info.ppEnabledLayerNames = create_info->vk.instance_layers;
+		instance_info.enabledExtensionCount = create_info->vk.instance_extension_count;
+		instance_info.ppEnabledExtensionNames = create_info->vk.instance_extensions;
 
 		if (!SF_VULKAN_CHECK(vkCreateInstance(&instance_info, device->vk.allocation_callbacks, &device->vk.instance))) {
 			device->vk.instance = VK_NULL_HANDLE;
@@ -469,17 +469,17 @@ sf_private struct sf_graphics_device *sf_graphics_init_device(struct sf_arena *a
 		}
 	}
 
-	if (!init_info->init_surface)
+	if (!create_info->create_surface)
 		goto error;
 
-	init_info->init_surface(init_info->plataform_data, device);
+	create_info->create_surface(create_info->plataform_data, device);
 	if (!device->vk.surface)
 		goto error;
 
 	{
 		struct sf_graphics_vulkan_family_indices families = {0};
 
-		device->vk.physical_device = sf_graphics_vulkan_find_suitable_physical_device(arena, device->vk.instance, device->vk.surface, init_info, &families);
+		device->vk.physical_device = sf_graphics_vulkan_find_suitable_physical_device(arena, device->vk.instance, device->vk.surface, create_info, &families);
 		if (!device->vk.physical_device)
 			goto error;
 
@@ -521,8 +521,8 @@ sf_private struct sf_graphics_device *sf_graphics_init_device(struct sf_arena *a
 		device_info.pQueueCreateInfos = queue_infos;
 		device_info.enabledLayerCount = 0;	// NOTE(samuel): deprecated
 		device_info.ppEnabledLayerNames = NULL; // NOTE(samuel): deprecated
-		device_info.enabledExtensionCount = init_info->vk.device_extension_count;
-		device_info.ppEnabledExtensionNames = init_info->vk.device_extensions;
+		device_info.enabledExtensionCount = create_info->vk.device_extension_count;
+		device_info.ppEnabledExtensionNames = create_info->vk.device_extensions;
 		device_info.pEnabledFeatures = &device->vk.physical_device_features; 
 
 		if (!SF_VULKAN_CHECK(vkCreateDevice(device->vk.physical_device, &device_info, device->vk.allocation_callbacks, &device->vk.device))) {
@@ -701,7 +701,7 @@ sf_private struct sf_graphics_device *sf_graphics_init_device(struct sf_arena *a
 	return device;
 
 error:
-	sf_graphics_deinit_device(device);
+	sf_graphics_destroy_device(device);
 	return NULL;
 }
 
@@ -753,15 +753,15 @@ sf_private void sf_graphics_vulkan_load_present_modes(struct sf_arena *arena, Vk
 	out->size = count;
 }
 
-sf_private VkPresentModeKHR sf_graphics_vulkan_find_swapchain_present_mode(struct sf_arena *arena, VkSurfaceKHR vk_surface, VkPhysicalDevice vk_physical_device, struct sf_graphics_init_swapchain_info *init_info) {
+sf_private VkPresentModeKHR sf_graphics_vulkan_find_swapchain_present_mode(struct sf_arena *arena, VkSurfaceKHR vk_surface, VkPhysicalDevice vk_physical_device, struct sf_graphics_swapchain_create_info *create_info) {
 	u32 i = 0;
 	struct sf_graphics_vulkan_present_mode_array present_modes = {0};
 	VkPresentModeKHR requested_present_mode = VK_PRESENT_MODE_FIFO_KHR;
 
-	if (!arena || !vk_surface || !vk_physical_device || !init_info)
+	if (!arena || !vk_surface || !vk_physical_device || !create_info)
 		return VK_PRESENT_MODE_FIFO_KHR;
 
-	requested_present_mode = init_info->requested_enable_vsync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR;
+	requested_present_mode = create_info->requested_enable_vsync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR;
 
 	sf_graphics_vulkan_load_present_modes(arena, vk_physical_device, vk_surface, &present_modes);
 	if (!present_modes.data || !present_modes.size)
@@ -1097,7 +1097,7 @@ sf_private void sf_graphics_update_swapchain_dimensions(struct sf_graphics_devic
 	swapchain->height = SF_CLAMP(swapchain->height, device->vk.physical_device_surface_capabilities.minImageExtent.height, device->vk.physical_device_surface_capabilities.maxImageExtent.height);
 }
 
-sf_private void sf_graphics_clamp_requested_image_count_to_surface_limits(struct sf_graphics_device *device, struct sf_graphics_swapchain *swapchain, struct sf_graphics_init_swapchain_info *info) {
+sf_private void sf_graphics_clamp_requested_image_count_to_surface_limits(struct sf_graphics_device *device, struct sf_graphics_swapchain *swapchain, struct sf_graphics_swapchain_create_info *info) {
 	u32 fixed_max_image_count = 0;
 
 	if (!device || !swapchain || !info)
@@ -1211,7 +1211,7 @@ sf_private VkDeviceMemory sf_graphics_vulkan_allocate_memory_for_buffer(struct s
 }
 
 
-sf_public void sf_graphics_device_deinit_image(struct sf_graphics_device *device, struct sf_graphics_image *image) {
+sf_public void sf_graphics_device_destroy_image(struct sf_graphics_device *device, struct sf_graphics_image *image) {
 	if (device && image) {
 		if (device->vk.device) {
 			if (device->vk.global_descriptor_pool) {
@@ -1389,6 +1389,7 @@ sf_private VkImageAspectFlags sf_graphics_get_vulkan_image_aspect_flags_from_for
 		case SF_GRAPHICS_FORMAT_B8G8R8A8_UNORM:
 		case SF_GRAPHICS_FORMAT_B8G8R8A8_SRGB:
 		case SF_GRAPHICS_FORMAT_R8G8B8A8_UNORM:
+		case SF_GRAPHICS_FORMAT_R8G8B8A8_SRGB:
 		case SF_GRAPHICS_FORMAT_R16G16B16A16_UNORM:
 		case SF_GRAPHICS_FORMAT_R16G16B16A16_SFLOAT:
 		case SF_GRAPHICS_FORMAT_R32G32B32A32_UINT:
@@ -1418,7 +1419,7 @@ sf_private VkImageAspectFlags sf_graphics_get_vulkan_image_aspect_flags_from_for
 	return result;
 }
 
-sf_public struct sf_graphics_image *sf_graphics_device_init_image(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_init_image_info const *info) {
+ sf_public struct sf_graphics_image *sf_graphics_device_create_image(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_image_create_info const *info) {
 	struct sf_graphics_image *image = NULL;
 
 	if (!device || !device->vk.device || !info)
@@ -1532,11 +1533,11 @@ sf_public struct sf_graphics_image *sf_graphics_device_init_image(struct sf_aren
 
 	return image;
 error:
-	sf_graphics_device_deinit_image(device, image);
+	sf_graphics_device_destroy_image(device, image);
 	return NULL;
 }
 
-sf_private void sf_graphics_device_deinit_semaphore(struct sf_graphics_device *device, struct sf_graphics_semaphore *semaphore) {
+sf_private void sf_graphics_device_destroy_semaphore(struct sf_graphics_device *device, struct sf_graphics_semaphore *semaphore) {
 	if (device && semaphore) {
 		if (device->vk.device) {
 			if (semaphore->vk.semaphore) {
@@ -1548,7 +1549,7 @@ sf_private void sf_graphics_device_deinit_semaphore(struct sf_graphics_device *d
 }
 
 
-sf_private struct sf_graphics_semaphore *sf_graphics_device_init_semaphore(struct sf_arena *arena, struct sf_graphics_device *device) {
+sf_private struct sf_graphics_semaphore *sf_graphics_device_create_semaphore(struct sf_arena *arena, struct sf_graphics_device *device) {
 	struct sf_graphics_semaphore *semaphore = NULL;
 
 	if (!device || !device->vk.device)
@@ -1575,11 +1576,11 @@ sf_private struct sf_graphics_semaphore *sf_graphics_device_init_semaphore(struc
 
 
 error:
-	sf_graphics_device_deinit_semaphore(device, semaphore);
+	sf_graphics_device_destroy_semaphore(device, semaphore);
 	return NULL;
 }
 
-sf_private void sf_graphics_device_deinit_fence(struct sf_graphics_device *device, struct sf_graphics_fence *fence) {
+sf_private void sf_graphics_device_destroy_fence(struct sf_graphics_device *device, struct sf_graphics_fence *fence) {
 	if (device && fence) {
 		if (device->vk.device) {
 			if (fence->vk.fence) {
@@ -1590,7 +1591,7 @@ sf_private void sf_graphics_device_deinit_fence(struct sf_graphics_device *devic
 	}
 }
 
-sf_private struct sf_graphics_fence *sf_graphics_device_init_fence(struct sf_arena *arena, struct sf_graphics_device *device, sf_bool signaled) {
+sf_private struct sf_graphics_fence *sf_graphics_device_create_fence(struct sf_arena *arena, struct sf_graphics_device *device, sf_bool signaled) {
 	struct sf_graphics_fence *fence = NULL;
 
 	if (!device || !device->vk.device)
@@ -1616,7 +1617,7 @@ sf_private struct sf_graphics_fence *sf_graphics_device_init_fence(struct sf_are
 	return fence;
 
 error:
-	sf_graphics_device_deinit_fence(device, fence);
+	sf_graphics_device_destroy_fence(device, fence);
 	return NULL;
 }
 
@@ -1683,7 +1684,7 @@ sf_private VkBufferUsageFlags sf_graphics_get_vulkan_buffer_usage_flags_from_buf
 	return result;
 }
 
-sf_private void sf_graphics_device_deinit_buffer(struct sf_graphics_device *device, struct sf_graphics_buffer *buffer) {
+sf_private void sf_graphics_device_destroy_buffer(struct sf_graphics_device *device, struct sf_graphics_buffer *buffer) {
 	if (device && buffer) {
 		buffer->cpu_mapped_data = NULL;
 
@@ -1708,7 +1709,7 @@ sf_private void sf_graphics_device_deinit_buffer(struct sf_graphics_device *devi
 	}
 }
 
-sf_private struct sf_graphics_buffer *sf_graphics_device_init_buffer(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_init_buffer_info const *info) {
+sf_private struct sf_graphics_buffer *sf_graphics_device_create_buffer(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_buffer_create_info const *info) {
 	struct sf_graphics_buffer *buffer = NULL;
 	
 	if (!device || !device->vk.device || !info)
@@ -1793,12 +1794,12 @@ sf_private struct sf_graphics_buffer *sf_graphics_device_init_buffer(struct sf_a
 	return buffer;
 
 error:
-	sf_graphics_device_deinit_buffer(device, buffer);
+	sf_graphics_device_destroy_buffer(device, buffer);
 	return NULL;
 }
 
-sf_public struct sf_graphics_buffer *sf_graphics_device_init_buffer_for_staging(struct sf_arena *arena, struct sf_graphics_device *device, u64 data_size_in_bytes, void const *data) {
-	struct sf_graphics_init_buffer_info info = {0};
+sf_public struct sf_graphics_buffer *sf_graphics_device_create_buffer_for_staging(struct sf_arena *arena, struct sf_graphics_device *device, u64 data_size_in_bytes, void const *data) {
+	struct sf_graphics_buffer_create_info info = {0};
 	struct sf_graphics_buffer *buffer = NULL;
 
 	if (!arena || !device || !data_size_in_bytes || !data)
@@ -1811,7 +1812,7 @@ sf_public struct sf_graphics_buffer *sf_graphics_device_init_buffer_for_staging(
 	info.usage |= SF_GRAPHICS_BUFFER_USAGE_TRANSFER_DESTINATION;
 	info.memory_properties = SF_GRAPHICS_MEMORY_PROPERTY_CPU_VISIBLE;
 
-	buffer = sf_graphics_device_init_buffer(arena, device, &info);
+	buffer = sf_graphics_device_create_buffer(arena, device, &info);
 	if (!buffer)
 		return NULL;
 
@@ -1827,7 +1828,7 @@ sf_public struct sf_graphics_buffer *sf_graphics_device_init_buffer_for_staging(
 	return buffer;
 
 error:
-	sf_graphics_device_deinit_buffer(device, buffer);
+	sf_graphics_device_destroy_buffer(device, buffer);
 	return NULL;
 }
 
@@ -1853,7 +1854,7 @@ sf_private VkCommandPoolCreateFlags sf_graphics_get_vulkan_command_pool_create_f
 }
 
 
-sf_private void sf_graphics_device_deinit_command_buffer(struct sf_graphics_device *device, struct sf_graphics_command_buffer *command_buffer) {
+sf_private void sf_graphics_device_destroy_command_buffer(struct sf_graphics_device *device, struct sf_graphics_command_buffer *command_buffer) {
 	if (device && command_buffer) {
 		if (device->vk.device) {
 			if (command_buffer->vk.command_pool) {
@@ -1869,7 +1870,7 @@ sf_private void sf_graphics_device_deinit_command_buffer(struct sf_graphics_devi
 	}
 }
 
-sf_private struct sf_graphics_command_buffer *sf_graphics_device_init_command_buffer(struct sf_arena *arena, struct sf_graphics_device *device, sf_graphics_command_buffer_usage_flags usage) {
+sf_private struct sf_graphics_command_buffer *sf_graphics_device_create_command_buffer(struct sf_arena *arena, struct sf_graphics_device *device, sf_graphics_command_buffer_usage_flags usage) {
 	struct sf_graphics_command_buffer *command_buffer = NULL;
 
 	if (!device || !device->vk.device)
@@ -1914,7 +1915,7 @@ sf_private struct sf_graphics_command_buffer *sf_graphics_device_init_command_bu
 	return command_buffer;
 
 error:
-	sf_graphics_device_deinit_command_buffer(device, command_buffer);
+	sf_graphics_device_destroy_command_buffer(device, command_buffer);
 	return NULL;
 }
 
@@ -2055,13 +2056,13 @@ sf_public void sf_graphics_command_end_render_pass(struct sf_graphics_command_bu
 
 
 
-sf_public struct sf_graphics_command_buffer *sf_graphics_device_init_and_begin_single_use_command_buffer(struct sf_arena *arena, struct sf_graphics_device *device) {
+sf_public struct sf_graphics_command_buffer *sf_graphics_device_create_command_buffer_and_begin_for_single_use(struct sf_arena *arena, struct sf_graphics_device *device) {
 	struct sf_graphics_command_buffer *command_buffer = NULL;
 
 	if (!arena || !device)
 		return NULL;
 
-	command_buffer = sf_graphics_device_init_command_buffer(arena, device, SF_GRAPHICS_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT);
+	command_buffer = sf_graphics_device_create_command_buffer(arena, device, SF_GRAPHICS_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT);
 	if (!command_buffer)
 		return NULL;
 
@@ -2072,14 +2073,14 @@ sf_public struct sf_graphics_command_buffer *sf_graphics_device_init_and_begin_s
 	return command_buffer;
 
 error:
-	sf_graphics_device_deinit_command_buffer(device, command_buffer);
+	sf_graphics_device_destroy_command_buffer(device, command_buffer);
 	return NULL;
 }
 
-sf_public void sf_graphics_device_end_submit_and_deinit_command_buffer(struct sf_graphics_device *device, struct sf_graphics_command_buffer *command_buffer) {
+sf_public void sf_graphics_device_end_submit_and_destroy_command_buffer(struct sf_graphics_device *device, struct sf_graphics_command_buffer *command_buffer) {
 	sf_graphics_end_command_buffer(command_buffer);
 	sf_graphics_device_submit_and_block_command_buffer(device, command_buffer);
-	sf_graphics_device_deinit_command_buffer(device, command_buffer);
+	sf_graphics_device_destroy_command_buffer(device, command_buffer);
 }
 
 sf_private void sf_graphics_command_copy_buffer_to_buffer(struct sf_graphics_command_buffer *command_buffer, u64 source_offset, u64 destination_offset, u64 size, struct sf_graphics_buffer *source_buffer, struct sf_graphics_buffer *destination_buffer) {
@@ -2201,7 +2202,7 @@ sf_private u64 sf_graphics_get_stride_from_format(enum sf_graphics_format format
 	}
 }
 
-sf_private struct sf_graphics_buffer *sf_graphics_device_init_buffer_and_upload_data(struct sf_arena *arena, struct sf_graphics_device *device, sf_graphics_buffer_usage_flags usage, sf_graphics_memory_property_flags memory_properties, u64 data_size_in_bytes, void const *data) {
+sf_private struct sf_graphics_buffer *sf_graphics_device_create_buffer_and_upload_data(struct sf_arena *arena, struct sf_graphics_device *device, sf_graphics_buffer_usage_flags usage, sf_graphics_memory_property_flags memory_properties, u64 data_size_in_bytes, void const *data) {
 	struct sf_graphics_buffer *result_buffer = NULL;
 	struct sf_graphics_buffer *staging_buffer = NULL;
 	struct sf_graphics_command_buffer *command_buffer = NULL;
@@ -2209,12 +2210,12 @@ sf_private struct sf_graphics_buffer *sf_graphics_device_init_buffer_and_upload_
 	if (!device || !data_size_in_bytes || !data)
 		return NULL;
 
-	staging_buffer = sf_graphics_device_init_buffer_for_staging(arena, device, data_size_in_bytes, data);
+	staging_buffer = sf_graphics_device_create_buffer_for_staging(arena, device, data_size_in_bytes, data);
 	if (!staging_buffer)
 		goto error;
 
 	{
-		struct sf_graphics_init_buffer_info info = {0};
+		struct sf_graphics_buffer_create_info info = {0};
 
 		info.size = data_size_in_bytes;
 		info.uniform_struct_size = 0;
@@ -2223,12 +2224,12 @@ sf_private struct sf_graphics_buffer *sf_graphics_device_init_buffer_and_upload_
 		info.memory_properties = memory_properties;
 
 
-		result_buffer = sf_graphics_device_init_buffer(arena, device, &info);
+		result_buffer = sf_graphics_device_create_buffer(arena, device, &info);
 		if (!result_buffer)
 			goto error;
 	}
 
-	command_buffer = sf_graphics_device_init_and_begin_single_use_command_buffer(arena, device);
+	command_buffer = sf_graphics_device_create_command_buffer_and_begin_for_single_use(arena, device);
 	if (!command_buffer)
 		goto error;
 
@@ -2238,12 +2239,12 @@ sf_private struct sf_graphics_buffer *sf_graphics_device_init_buffer_and_upload_
 
 error:
 	sf_graphics_device_wait_idle(device);
-	sf_graphics_device_deinit_buffer(device, result_buffer);
+	sf_graphics_device_destroy_buffer(device, result_buffer);
 	result_buffer = NULL;
 
 cleanup:
-	sf_graphics_device_end_submit_and_deinit_command_buffer(device, command_buffer);
-	sf_graphics_device_deinit_buffer(device, staging_buffer);
+	sf_graphics_device_end_submit_and_destroy_command_buffer(device, command_buffer);
+	sf_graphics_device_destroy_buffer(device, staging_buffer);
 
 	return result_buffer;
 }
@@ -2418,9 +2419,9 @@ sf_private void sf_graphics_command_generate_image_mip_maps(struct sf_graphics_c
 
 
 
-sf_public struct sf_graphics_image *sf_graphics_device_init_image_and_upload_data(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_init_image_info *info, void const *data) {
+sf_public struct sf_graphics_image *sf_graphics_device_create_image_and_upload_data(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_image_create_info *info, void const *data) {
 	u64 data_size_in_bytes = 0;
-	struct sf_graphics_init_image_info real_info = {0};
+	struct sf_graphics_image_create_info real_info = {0};
 	struct sf_graphics_image *result_image = NULL;
 	struct sf_graphics_buffer *staging_buffer = NULL;
 	struct sf_graphics_command_buffer *command_buffer = NULL;
@@ -2429,7 +2430,7 @@ sf_public struct sf_graphics_image *sf_graphics_device_init_image_and_upload_dat
 		return NULL;
 
 	data_size_in_bytes = info->width * info->height * sf_graphics_get_stride_from_format(info->format);
-	staging_buffer = sf_graphics_device_init_buffer_for_staging(arena, device, data_size_in_bytes, data);
+	staging_buffer = sf_graphics_device_create_buffer_for_staging(arena, device, data_size_in_bytes, data);
 	if (!staging_buffer)
 		goto error;
 
@@ -2439,11 +2440,11 @@ sf_public struct sf_graphics_image *sf_graphics_device_init_image_and_upload_dat
 		real_info.mips = 1;
 
 	real_info.usage |= SF_GRAPHICS_IMAGE_USAGE_TRANSFER_DESTINATION;
-	result_image = sf_graphics_device_init_image(arena, device, &real_info);
+	result_image = sf_graphics_device_create_image(arena, device, &real_info);
 	if (!result_image)
 		goto error;
 
-	command_buffer = sf_graphics_device_init_and_begin_single_use_command_buffer(arena, device);
+	command_buffer = sf_graphics_device_create_command_buffer_and_begin_for_single_use(arena, device);
 	if (!command_buffer)
 		goto error;
 
@@ -2461,18 +2462,18 @@ sf_public struct sf_graphics_image *sf_graphics_device_init_image_and_upload_dat
 
 error:
 	sf_graphics_device_wait_idle(device);
-	sf_graphics_device_deinit_image(device, result_image);
+	sf_graphics_device_destroy_image(device, result_image);
 	result_image = NULL;
 
 cleanup:
-	sf_graphics_device_end_submit_and_deinit_command_buffer(device, command_buffer);
-	sf_graphics_device_deinit_buffer(device, staging_buffer);
+	sf_graphics_device_end_submit_and_destroy_command_buffer(device, command_buffer);
+	sf_graphics_device_destroy_buffer(device, staging_buffer);
 
 	return result_image;
 }
 
-sf_public struct sf_graphics_image *sf_graphics_device_init_image_from_file(struct sf_arena *arena, struct sf_graphics_device *device , struct sf_string path) {
-	struct sf_graphics_init_image_info info = {0};
+sf_public struct sf_graphics_image *sf_graphics_device_create_image_from_file(struct sf_arena *arena, struct sf_graphics_device *device , struct sf_string path) {
+	struct sf_graphics_image_create_info info = {0};
 	u32 width = 0;
 	u32 height = 0;
 	enum sf_graphics_format format = SF_GRAPHICS_FORMAT_UNDEFINED;
@@ -2496,26 +2497,26 @@ sf_public struct sf_graphics_image *sf_graphics_device_init_image_from_file(stru
 	info.height = height;
 	info.mips = SF_GRAPHICS_CALCULATE_MIPS;
 
-	image = sf_graphics_device_init_image_and_upload_data(arena, device, &info, data);
+	image = sf_graphics_device_create_image_and_upload_data(arena, device, &info, data);
 	sf_image_free(data);
 	return image;
 }
 
 
-sf_private void sf_graphics_device_deinit_render_target(struct sf_graphics_device *device, struct sf_graphics_render_target *render_target) {
+sf_private void sf_graphics_device_destroy_render_target(struct sf_graphics_device *device, struct sf_graphics_render_target *render_target) {
 	if (device && render_target) {
 		if (render_target->color_attachment && (render_target->color_attachment != render_target->info.output_image)) {
-			sf_graphics_device_deinit_image(device, render_target->color_attachment);
+			sf_graphics_device_destroy_image(device, render_target->color_attachment);
 			render_target->color_attachment = NULL;
 		}
 
 		if (render_target->resolve_attachment && (render_target->resolve_attachment != render_target->info.output_image)) {
-			sf_graphics_device_deinit_image(device, render_target->resolve_attachment);
+			sf_graphics_device_destroy_image(device, render_target->resolve_attachment);
 			render_target->resolve_attachment = NULL;
 		}
 
 		if (render_target->depth_stencil_attachment) {
-			sf_graphics_device_deinit_image(device, render_target->depth_stencil_attachment);
+			sf_graphics_device_destroy_image(device, render_target->depth_stencil_attachment);
 			render_target->depth_stencil_attachment = NULL;
 		}
 
@@ -2645,7 +2646,7 @@ sf_private void sf_graphics_vulkan_load_render_target_attachment_reference_array
 	out->total_attachment_count = attachment_count;
 }
 
-sf_private struct sf_graphics_render_target *sf_graphics_device_init_render_target(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_init_render_target_info const *info) {
+sf_private struct sf_graphics_render_target *sf_graphics_device_create_render_target(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_render_target_create_info const *info) {
 	struct sf_graphics_render_target *render_target = NULL;
 
 	if (!device || !device->vk.device || !info || !info->width || !info->height)
@@ -2666,7 +2667,7 @@ sf_private struct sf_graphics_render_target *sf_graphics_device_init_render_targ
 
 		render_target->resolve_attachment = render_target->info.output_image;
 	} else {
-		struct sf_graphics_init_image_info image_info = {0};
+		struct sf_graphics_image_create_info image_info = {0};
 
 		image_info.type = SF_GRAPHICS_IMAGE_TYPE_2D;
 		image_info.usage = 0;
@@ -2681,13 +2682,13 @@ sf_private struct sf_graphics_render_target *sf_graphics_device_init_render_targ
 		image_info.height = info->height;
 		image_info.mips = 1;
 
-		render_target->resolve_attachment = sf_graphics_device_init_image(arena, device, &image_info);
+		render_target->resolve_attachment = sf_graphics_device_create_image(arena, device, &image_info);
 		if (!render_target->resolve_attachment)
 			goto error;
 	}
 
 	if (render_target->info.sample_count != SF_GRAPHICS_SAMPLE_COUNT_1) {
-		struct sf_graphics_init_image_info image_info = {0};
+		struct sf_graphics_image_create_info image_info = {0};
 		
 		image_info.type = SF_GRAPHICS_IMAGE_TYPE_2D;
 		image_info.usage = 0;
@@ -2699,7 +2700,7 @@ sf_private struct sf_graphics_render_target *sf_graphics_device_init_render_targ
 		image_info.height = info->height;
 		image_info.mips = 1;
 
-		render_target->color_attachment = sf_graphics_device_init_image(arena, device, &image_info);
+		render_target->color_attachment = sf_graphics_device_create_image(arena, device, &image_info);
 		if (!render_target->color_attachment)
 			goto error;
 	} else {
@@ -2709,7 +2710,7 @@ sf_private struct sf_graphics_render_target *sf_graphics_device_init_render_targ
 	SF_ASSERT(render_target->resolve_attachment != render_target->color_attachment);
 
 	if (info->depth_stencil_attachment_format != SF_GRAPHICS_FORMAT_UNDEFINED) {
-		struct sf_graphics_init_image_info image_info = {0};
+		struct sf_graphics_image_create_info image_info = {0};
 
 		image_info.type = SF_GRAPHICS_IMAGE_TYPE_2D;
 		image_info.usage = 0;
@@ -2722,7 +2723,7 @@ sf_private struct sf_graphics_render_target *sf_graphics_device_init_render_targ
 		image_info.height = info->height;
 		image_info.mips = 1;
 
-		render_target->depth_stencil_attachment = sf_graphics_device_init_image(arena, device, &image_info);
+		render_target->depth_stencil_attachment = sf_graphics_device_create_image(arena, device, &image_info);
 		if (!render_target->depth_stencil_attachment)
 			goto error;
 	}
@@ -2804,29 +2805,29 @@ sf_private struct sf_graphics_render_target *sf_graphics_device_init_render_targ
 	return render_target;
 
 error:
-	sf_graphics_device_deinit_render_target(device, render_target);
+	sf_graphics_device_destroy_render_target(device, render_target);
 	return NULL;
 }
 
 
-sf_private void sf_graphics_device_deinit_swapchain(struct sf_graphics_device *device, struct sf_graphics_swapchain *swapchain) {
+sf_private void sf_graphics_device_destroy_swapchain(struct sf_graphics_device *device, struct sf_graphics_swapchain *swapchain) {
 	u32 i = 0;
 
 	if (device && swapchain) {
 		for (i = 0; i < SF_SIZE(swapchain->render_targets); ++i) {
-			sf_graphics_device_deinit_render_target(device, swapchain->render_targets[i]);
+			sf_graphics_device_destroy_render_target(device, swapchain->render_targets[i]);
 			swapchain->render_targets[i] = NULL;
 		}
 		swapchain->render_target_count = 0;
 
 		for (i = 0; i < SF_SIZE(swapchain->draw_complete_semaphores); ++i) {
-			sf_graphics_device_deinit_semaphore(device, swapchain->draw_complete_semaphores[i]);
+			sf_graphics_device_destroy_semaphore(device, swapchain->draw_complete_semaphores[i]);
 			swapchain->draw_complete_semaphores[i] = NULL;
 		}
 		swapchain->draw_complete_semaphore_count = 0;
 
 		for (i = 0; i < SF_SIZE(swapchain->images); ++i) {
-			sf_graphics_device_deinit_image(device, swapchain->images[i]);
+			sf_graphics_device_destroy_image(device, swapchain->images[i]);
 			swapchain->images[i] = NULL;
 		}
 		swapchain->image_count = 0;
@@ -2840,7 +2841,7 @@ sf_private void sf_graphics_device_deinit_swapchain(struct sf_graphics_device *d
 	}
 }
 
-sf_private struct sf_graphics_swapchain *sf_graphics_device_init_swapchain(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_swapchain *old_swapchain, struct sf_graphics_init_swapchain_info *init_info) {
+sf_private struct sf_graphics_swapchain *sf_graphics_device_create_swapchain(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_swapchain *old_swapchain, struct sf_graphics_swapchain_create_info *create_info) {
 	u32 i = 0;
 	VkPresentModeKHR vk_present_mode = VK_PRESENT_MODE_FIFO_KHR;
 	VkSurfaceFormatKHR vk_surface_format = {0};
@@ -2848,17 +2849,17 @@ sf_private struct sf_graphics_swapchain *sf_graphics_device_init_swapchain(struc
 	struct sf_graphics_vulkan_swapchain_image_array swapchain_images = {0};
 	struct sf_graphics_swapchain *swapchain = NULL;
 
-	if (!arena || !device || !device->vk.device || !init_info)
+	if (!arena || !device || !device->vk.device || !create_info)
 		return NULL;
 
 	swapchain = sf_arena_allocate(arena, sizeof(*swapchain));
 	if (!swapchain)
 		return NULL;
 
-	swapchain->info = *init_info;
+	swapchain->info = *create_info;
 	swapchain->current_image_index = 0;
 
-	vk_present_mode = sf_graphics_vulkan_find_swapchain_present_mode(arena, device->vk.surface, device->vk.physical_device, init_info);
+	vk_present_mode = sf_graphics_vulkan_find_swapchain_present_mode(arena, device->vk.surface, device->vk.physical_device, create_info);
 	if (vk_present_mode == VK_PRESENT_MODE_FIFO_KHR)
 		swapchain->is_vsync_enabled = SF_TRUE;
 
@@ -2882,7 +2883,7 @@ sf_private struct sf_graphics_swapchain *sf_graphics_device_init_swapchain(struc
 	if (!swapchain->width || !swapchain->height)
 		goto error;
 
-	sf_graphics_clamp_requested_image_count_to_surface_limits(device, swapchain, init_info);
+	sf_graphics_clamp_requested_image_count_to_surface_limits(device, swapchain, create_info);
 	if (!swapchain->clamped_requested_image_count)
 		goto error;
 
@@ -2931,7 +2932,7 @@ sf_private struct sf_graphics_swapchain *sf_graphics_device_init_swapchain(struc
 
 	swapchain->image_count = swapchain_images.size;
 	for (i = 0; i < swapchain->image_count; ++i) {
-		struct sf_graphics_init_image_info image_info = {0};
+		struct sf_graphics_image_create_info image_info = {0};
 
 		image_info.type = SF_GRAPHICS_IMAGE_TYPE_2D;
 		image_info.usage = SF_GRAPHICS_IMAGE_USAGE_COLOR_ATTACHMENT;
@@ -2942,33 +2943,33 @@ sf_private struct sf_graphics_swapchain *sf_graphics_device_init_swapchain(struc
 		image_info.mips = 1;
 		image_info.vk.not_owned_image = swapchain_images.data[i];
 
-		swapchain->images[i] = sf_graphics_device_init_image(arena, device, &image_info);
+		swapchain->images[i] = sf_graphics_device_create_image(arena, device, &image_info);
 		if (!swapchain->images[i])
 			goto error;
 	}
 
 	swapchain->draw_complete_semaphore_count = swapchain->image_count;
 	for (i = 0; i < swapchain->draw_complete_semaphore_count; ++i) {
-		swapchain->draw_complete_semaphores[i] = sf_graphics_device_init_semaphore(arena, device);
+		swapchain->draw_complete_semaphores[i] = sf_graphics_device_create_semaphore(arena, device);
 		if (!swapchain->draw_complete_semaphores[i])
 			goto error;
 	}
 
 	swapchain->render_target_count = swapchain->image_count;
 	for (i = 0; i < swapchain->render_target_count; ++i) {
-		struct sf_graphics_init_render_target_info render_target_info = {0};
+		struct sf_graphics_render_target_create_info render_target_info = {0};
 
 		render_target_info.width = swapchain->width;
 		render_target_info.height = swapchain->height;
 		render_target_info.color_attachment_format = swapchain->color_format;
 		render_target_info.output_image = swapchain->images[i];
 		render_target_info.depth_stencil_attachment_format = swapchain->depth_stencil_format;
-		render_target_info.sample_count = init_info->sample_count; // FIXME(samuel): check if sample count is supported
-		render_target_info.color_clear_value = init_info->color_clear_value;
-		render_target_info.depth_stencil_clear_value = init_info->depth_stencil_clear_value;
+		render_target_info.sample_count = create_info->sample_count; // FIXME(samuel): check if sample count is supported
+		render_target_info.color_clear_value = create_info->color_clear_value;
+		render_target_info.depth_stencil_clear_value = create_info->depth_stencil_clear_value;
 		render_target_info.output_image_will_be_presented = SF_TRUE;
 
-		swapchain->render_targets[i] = sf_graphics_device_init_render_target(arena, device, &render_target_info);
+		swapchain->render_targets[i] = sf_graphics_device_create_render_target(arena, device, &render_target_info);
 		if (!swapchain->render_targets[i])
 			goto error;
 
@@ -2977,12 +2978,12 @@ sf_private struct sf_graphics_swapchain *sf_graphics_device_init_swapchain(struc
 	return swapchain;
 
 error:
-	sf_graphics_device_deinit_swapchain(device, swapchain);
+	sf_graphics_device_destroy_swapchain(device, swapchain);
 	return NULL;
 }
 
 
-sf_public void sf_graphics_device_deinit_shader(struct sf_graphics_device *device, struct sf_graphics_shader *shader) {
+sf_public void sf_graphics_device_destroy_shader(struct sf_graphics_device *device, struct sf_graphics_shader *shader) {
 	if (device && shader) {
 		if (device->vk.device) {
 			if (shader->vk.shader) {
@@ -2993,7 +2994,7 @@ sf_public void sf_graphics_device_deinit_shader(struct sf_graphics_device *devic
 	}
 }
 
-sf_public struct sf_graphics_shader *sf_graphics_device_init_shader(struct sf_arena *arena, struct sf_graphics_device *device, u64 spirv_code_size_in_bytes, void const *spirv_code) {
+sf_public struct sf_graphics_shader *sf_graphics_device_create_shader(struct sf_arena *arena, struct sf_graphics_device *device, u64 spirv_code_size_in_bytes, void const *spirv_code) {
 	struct sf_graphics_shader *shader = NULL;
 
 	if (!device || !device->vk.device || !spirv_code_size_in_bytes || !spirv_code)
@@ -3021,11 +3022,11 @@ sf_public struct sf_graphics_shader *sf_graphics_device_init_shader(struct sf_ar
 	return shader;
 
 error:
-	sf_graphics_device_deinit_shader(device, shader);
+	sf_graphics_device_destroy_shader(device, shader);
 	return NULL;
 }
 
-sf_private void sf_graphics_device_deinit_pipeline(struct sf_graphics_device *device, struct sf_graphics_pipeline *pipeline) {
+sf_private void sf_graphics_device_destroy_pipeline(struct sf_graphics_device *device, struct sf_graphics_pipeline *pipeline) {
 	if (device && pipeline) {
 		if (device->vk.device) {
 			if (pipeline->vk.pipeline) {
@@ -3093,7 +3094,7 @@ sf_private void sf_graphics_vulkan_load_color_blend_attachment_state_array(struc
 	out->size = i;
 }
 
-sf_private struct sf_graphics_pipeline *sf_graphics_device_init_pipeline(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_init_pipeline_info const *info) {
+sf_private struct sf_graphics_pipeline *sf_graphics_device_create_pipeline(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_pipeline_create_info const *info) {
 	VkPipelineShaderStageCreateInfo shader_stages[2] = {0};
 	VkPipelineVertexInputStateCreateInfo vertex_input_info = {0};
 	VkPipelineInputAssemblyStateCreateInfo input_assembly_info = {0};
@@ -3256,18 +3257,18 @@ sf_private struct sf_graphics_pipeline *sf_graphics_device_init_pipeline(struct 
 
 	return pipeline;
 error:
-	sf_graphics_device_deinit_pipeline(device, pipeline);
+	sf_graphics_device_destroy_pipeline(device, pipeline);
 	return NULL;
 }
 
-sf_private void sf_graphics_dynamic_buffer_clear_garbage(struct sf_graphics_device *device, struct sf_graphics_dynamic_buffer *dynamic_buffer) {
+sf_private void sf_graphics_clear_dynamic_buffer_garbage(struct sf_graphics_device *device, struct sf_graphics_dynamic_buffer *dynamic_buffer) {
 	u32 i = 0;
 	
 	if (!device || !dynamic_buffer)
 		return;
 
 	for (i = 0; i < SF_SIZE(dynamic_buffer->garbage_buffers); ++i) {
-		sf_graphics_device_deinit_buffer(device, dynamic_buffer->garbage_buffers[i]);
+		sf_graphics_device_destroy_buffer(device, dynamic_buffer->garbage_buffers[i]);
 		dynamic_buffer->garbage_buffers[i] = NULL;
 	}
 
@@ -3284,15 +3285,15 @@ sf_private sf_bool sf_graphics_dynamic_buffer_move_buffer_to_garbage(struct sf_g
 	return SF_TRUE;
 }
 
-sf_private void sf_graphics_device_deinit_dynamic_buffer(struct sf_graphics_device *device, struct sf_graphics_dynamic_buffer *dynamic_buffer) {
+sf_private void sf_graphics_device_destroy_dynamic_buffer(struct sf_graphics_device *device, struct sf_graphics_dynamic_buffer *dynamic_buffer) {
 	if (device && dynamic_buffer) {
-		sf_graphics_device_deinit_buffer(device, dynamic_buffer->buffer);
-		sf_graphics_dynamic_buffer_clear_garbage(device, dynamic_buffer);
+		sf_graphics_device_destroy_buffer(device, dynamic_buffer->buffer);
+		sf_graphics_clear_dynamic_buffer_garbage(device, dynamic_buffer);
 	}
 }
 
-sf_private sf_bool sf_graphics_dynamic_buffer_init_buffer_and_setup_arena(struct sf_arena *arena, struct sf_graphics_device *device, sf_graphics_buffer_usage_flags usage, u64 size, struct sf_graphics_dynamic_buffer *dynamic_buffer) {
-	struct sf_graphics_init_buffer_info info = {0};
+sf_private sf_bool sf_graphics_dynamic_buffer_create_buffer_and_setup_arena(struct sf_arena *arena, struct sf_graphics_device *device, sf_graphics_buffer_usage_flags usage, u64 size, struct sf_graphics_dynamic_buffer *dynamic_buffer) {
+	struct sf_graphics_buffer_create_info info = {0};
 
 	if (!arena || !device || !size || !dynamic_buffer)
 		return SF_FALSE;
@@ -3304,7 +3305,7 @@ sf_private sf_bool sf_graphics_dynamic_buffer_init_buffer_and_setup_arena(struct
 	info.memory_properties |= SF_GRAPHICS_MEMORY_PROPERTY_CPU_VISIBLE;
 	info.memory_properties |= SF_GRAPHICS_MEMORY_PROPERTY_DEVICE_LOCAL;
 
-	dynamic_buffer->buffer = sf_graphics_device_init_buffer(arena, device, &info);
+	dynamic_buffer->buffer = sf_graphics_device_create_buffer(arena, device, &info);
 	if (!dynamic_buffer->buffer)
 		return SF_FALSE;
 
@@ -3317,7 +3318,7 @@ sf_private sf_bool sf_graphics_dynamic_buffer_init_buffer_and_setup_arena(struct
 }
 
 
-sf_private struct sf_graphics_dynamic_buffer *sf_graphics_device_init_dynamic_buffer(struct sf_arena *arena, struct sf_graphics_device *device, sf_graphics_buffer_usage_flags usage, u64 size) {
+sf_private struct sf_graphics_dynamic_buffer *sf_graphics_device_create_dynamic_buffer(struct sf_arena *arena, struct sf_graphics_device *device, sf_graphics_buffer_usage_flags usage, u64 size) {
 	struct sf_graphics_dynamic_buffer *dynamic_buffer = NULL;
 
 	if (!arena || !device || !size)
@@ -3327,13 +3328,13 @@ sf_private struct sf_graphics_dynamic_buffer *sf_graphics_device_init_dynamic_bu
 	if (!dynamic_buffer)
 		return NULL;
 
-	if (!sf_graphics_dynamic_buffer_init_buffer_and_setup_arena(arena, device, usage, size, dynamic_buffer))
+	if (!sf_graphics_dynamic_buffer_create_buffer_and_setup_arena(arena, device, usage, size, dynamic_buffer))
 		goto error;
 
 	return dynamic_buffer;
 
 error:
-	sf_graphics_device_deinit_dynamic_buffer(device, dynamic_buffer);
+	sf_graphics_device_destroy_dynamic_buffer(device, dynamic_buffer);
 	return NULL;
 }
 
@@ -3361,7 +3362,7 @@ sf_private void sf_graphics_dynamic_buffer_allocate(struct sf_arena *arena, stru
 		if (!sf_graphics_dynamic_buffer_move_buffer_to_garbage(dynamic_buffer))
 			return;
 		
-		if (!sf_graphics_dynamic_buffer_init_buffer_and_setup_arena(arena, device, previous_buffer_usage_flags, new_buffer_size, dynamic_buffer))
+		if (!sf_graphics_dynamic_buffer_create_buffer_and_setup_arena(arena, device, previous_buffer_usage_flags, new_buffer_size, dynamic_buffer))
 			return;
 
 		previous_offset = dynamic_buffer->mapped_buffer_arena.position;
@@ -3376,41 +3377,41 @@ sf_private void sf_graphics_dynamic_buffer_allocate(struct sf_arena *arena, stru
 } 
 
 
-sf_private void sf_graphics_device_deinit_frame(struct sf_graphics_device *device, struct sf_graphics_frame *frame) {
+sf_private void sf_graphics_device_destroy_frame(struct sf_graphics_device *device, struct sf_graphics_frame *frame) {
 	if (device && frame) {
 		if (frame->vertex_buffer) {
-			sf_graphics_device_deinit_dynamic_buffer(device, frame->vertex_buffer);
+			sf_graphics_device_destroy_dynamic_buffer(device, frame->vertex_buffer);
 			frame->vertex_buffer = NULL;
 		}
 
 		if (frame->index_buffer) {
-			sf_graphics_device_deinit_dynamic_buffer(device, frame->index_buffer);
+			sf_graphics_device_destroy_dynamic_buffer(device, frame->index_buffer);
 			frame->index_buffer = NULL;
 		}
 
 		if (frame->uniform_buffer) {
-			sf_graphics_device_deinit_dynamic_buffer(device, frame->uniform_buffer);
+			sf_graphics_device_destroy_dynamic_buffer(device, frame->uniform_buffer);
 			frame->uniform_buffer = NULL;
 		}
 
 		if (frame->in_flight_fence) {
-			sf_graphics_device_deinit_fence(device, frame->in_flight_fence);
+			sf_graphics_device_destroy_fence(device, frame->in_flight_fence);
 			frame->in_flight_fence = NULL;
 		}
 
 		if (frame->image_acquired_semaphore) {
-			sf_graphics_device_deinit_semaphore(device, frame->image_acquired_semaphore);
+			sf_graphics_device_destroy_semaphore(device, frame->image_acquired_semaphore);
 			frame->image_acquired_semaphore = NULL;
 		}
 
 		if (frame->command_buffer) {
-			sf_graphics_device_deinit_command_buffer(device, frame->command_buffer);
+			sf_graphics_device_destroy_command_buffer(device, frame->command_buffer);
 			frame->command_buffer = NULL;
 		}
 	}
 }
 
-sf_private struct sf_graphics_frame *sf_graphics_device_init_frame(struct sf_arena *arena, struct sf_graphics_device *device, u64 initial_uniform_buffer_size, u64 initial_index_buffer_size, u64 initial_vertex_buffer_size) {
+sf_private struct sf_graphics_frame *sf_graphics_device_create_frame(struct sf_arena *arena, struct sf_graphics_device *device, u64 initial_uniform_buffer_size, u64 initial_index_buffer_size, u64 initial_vertex_buffer_size) {
 	struct sf_graphics_frame *frame = NULL;
 
 	if (!arena || !device)
@@ -3420,43 +3421,43 @@ sf_private struct sf_graphics_frame *sf_graphics_device_init_frame(struct sf_are
 	if (!frame)
 		goto error;
 
-	frame->command_buffer = sf_graphics_device_init_command_buffer(arena, device, 0);
+	frame->command_buffer = sf_graphics_device_create_command_buffer(arena, device, 0);
 	if (!frame->command_buffer)
 		goto error;
 
-	frame->image_acquired_semaphore = sf_graphics_device_init_semaphore(arena, device);
+	frame->image_acquired_semaphore = sf_graphics_device_create_semaphore(arena, device);
 	if (!frame->image_acquired_semaphore)
 		goto error;
 
-	frame->in_flight_fence = sf_graphics_device_init_fence(arena, device, SF_TRUE);
+	frame->in_flight_fence = sf_graphics_device_create_fence(arena, device, SF_TRUE);
 	if (!frame->in_flight_fence)
 		goto error;
 
-	frame->uniform_buffer = sf_graphics_device_init_dynamic_buffer(arena, device, SF_GRAPHICS_BUFFER_USAGE_UNIFORM_BUFFER, initial_uniform_buffer_size);
+	frame->uniform_buffer = sf_graphics_device_create_dynamic_buffer(arena, device, SF_GRAPHICS_BUFFER_USAGE_UNIFORM_BUFFER, initial_uniform_buffer_size);
 	if (!frame->uniform_buffer)
 		goto error;
 
-	frame->index_buffer = sf_graphics_device_init_dynamic_buffer(arena, device, SF_GRAPHICS_BUFFER_USAGE_INDEX_BUFFER, initial_index_buffer_size);
+	frame->index_buffer = sf_graphics_device_create_dynamic_buffer(arena, device, SF_GRAPHICS_BUFFER_USAGE_INDEX_BUFFER, initial_index_buffer_size);
 	if (!frame->index_buffer)
 		goto error;
 
-	frame->vertex_buffer = sf_graphics_device_init_dynamic_buffer(arena, device, SF_GRAPHICS_BUFFER_USAGE_VERTEX_BUFFER, initial_vertex_buffer_size);
+	frame->vertex_buffer = sf_graphics_device_create_dynamic_buffer(arena, device, SF_GRAPHICS_BUFFER_USAGE_VERTEX_BUFFER, initial_vertex_buffer_size);
 	if (!frame->vertex_buffer)
 		goto error;
 	
 	return frame;
 
 error:
-	sf_graphics_device_deinit_frame(device, frame);
+	sf_graphics_device_destroy_frame(device, frame);
 	return NULL;
 }
 
-sf_private void sf_graphics_context_deinit_frames(struct sf_graphics_context *context) {
+sf_private void sf_graphics_context_destroy_frames(struct sf_graphics_context *context) {
 	u32 i = 0;
 	if (context && context->device) {
 		for (i = 0; i < SF_SIZE(context->frames); ++i) {
 			if (context->frames[i]) {
-				sf_graphics_device_deinit_frame(context->device, context->frames[i]);
+				sf_graphics_device_destroy_frame(context->device, context->frames[i]);
 				context->frames[i] = NULL;
 			}
 		}
@@ -3469,7 +3470,7 @@ sf_private u64 sf_graphics_get_max_uniform_buffer_range(struct sf_graphics_conte
 }
 
 // asdasd
-sf_private void sf_graphics_context_init_frames(struct sf_arena *arena, struct sf_graphics_context *context, u32 buffering_count) {
+sf_private void sf_graphics_context_create_frames(struct sf_arena *arena, struct sf_graphics_context *context, u32 buffering_count) {
 	u32 i = 0;
 
 	if (!arena || !context || buffering_count > SF_SIZE(context->frames) || !context->device)
@@ -3479,7 +3480,7 @@ sf_private void sf_graphics_context_init_frames(struct sf_arena *arena, struct s
 	SF_ARRAY_INIT(context->frames, NULL);
 
 	for (i = 0; i < buffering_count; ++i) {
-		context->frames[i] = sf_graphics_device_init_frame(arena, context->device, SF_KB(2), SF_MB(2), SF_MB(2));
+		context->frames[i] = sf_graphics_device_create_frame(arena, context->device, SF_KB(2), SF_MB(2), SF_MB(2));
 		if (!context->frames[i])
 			goto error;
 	}
@@ -3489,42 +3490,42 @@ sf_private void sf_graphics_context_init_frames(struct sf_arena *arena, struct s
 	return;
 
 error:
-	sf_graphics_context_deinit_frames(context);
+	sf_graphics_context_destroy_frames(context);
 }
 
-sf_public void sf_graphics_deinit_context(struct sf_graphics_context *context) {
+sf_public void sf_graphics_destroy_context(struct sf_graphics_context *context) {
 	if (context) {
 		sf_graphics_device_wait_idle(context->device);
 
-		sf_graphics_deinit_image(context, context->default_bound_image);
+		sf_graphics_destroy_image(context, context->default_bound_image);
 		context->default_bound_image = NULL;
 
-		sf_graphics_context_deinit_frames(context);
+		sf_graphics_context_destroy_frames(context);
 
-		sf_graphics_device_deinit_swapchain(context->device, context->swapchain);
+		sf_graphics_device_destroy_swapchain(context->device, context->swapchain);
 		context->swapchain = NULL;
 
-		sf_graphics_deinit_device(context->device);
+		sf_graphics_destroy_device(context->device);
 		context->device = NULL;
 	}
 }
 
-sf_public struct sf_graphics_context *sf_graphics_init_context(struct sf_arena *arena, struct sf_graphics_init_context_info *init_info) {
+sf_public struct sf_graphics_context *sf_graphics_create_context(struct sf_arena *arena, struct sf_graphics_context_create_info *create_info) {
 	struct sf_graphics_context *context = NULL;
-	if (!arena || !init_info)
+	if (!arena || !create_info)
 		return NULL;
 
 	context = sf_arena_allocate(arena, sizeof(*context));
 	if (!context)
 		return NULL;
 
-	context->info = *init_info; 
+	context->info = *create_info; 
 
 	sf_arena_scratch(arena, SF_MB(2), &context->arena);
 	if (!context->arena.data)
 		goto error;
 
-	context->device = sf_graphics_init_device(&context->arena, &init_info->device_info);
+	context->device = sf_graphics_create_device(&context->arena, &create_info->device_info);
 	if (!context->device)
 		goto error;
 
@@ -3536,24 +3537,24 @@ sf_public struct sf_graphics_context *sf_graphics_init_context(struct sf_arena *
 	if (!context->swapchain_arenas[1].data)
 		goto error;
 
-	context->swapchain = sf_graphics_device_init_swapchain(&context->swapchain_arenas[0], context->device, NULL, &init_info->swapchain_info);
+	context->swapchain = sf_graphics_device_create_swapchain(&context->swapchain_arenas[0], context->device, NULL, &create_info->swapchain_info);
 	if (!context->swapchain)
 		goto error;
 
-	sf_graphics_context_init_frames(&context->arena, context, init_info->buffering_count);
+	sf_graphics_context_create_frames(&context->arena, context, create_info->buffering_count);
 	if (!context->frame_count)
 		goto error;
 
 	context->current_swapchain_arena_index = 0;
 
-	context->default_bound_image = sf_graphics_device_init_image_from_file(&context->arena, context->device, SF_STRING("resources/test.jpg"));
+	context->default_bound_image = sf_graphics_device_create_image_from_file(&context->arena, context->device, SF_STRING("resources/test.jpg"));
 	if (!context->default_bound_image)
 		goto error;
 
 	return context;
 
 error:
-	sf_graphics_deinit_context(context);
+	sf_graphics_destroy_context(context);
 	return NULL;
 }
 
@@ -3597,7 +3598,7 @@ sf_private struct sf_graphics_render_target *sf_graphics_acquire_next_swapchain_
 
 sf_private void sf_graphics_dynamic_buffer_clear_all(struct sf_graphics_context *context, struct sf_graphics_dynamic_buffer *buffer) {
 	sf_arena_clear(&buffer->mapped_buffer_arena);
-	sf_graphics_dynamic_buffer_clear_garbage(context->device, buffer);
+	sf_graphics_clear_dynamic_buffer_garbage(context->device, buffer);
 }
 
 sf_private void sf_graphics_prepare_next_frame(struct sf_graphics_context *context) {
@@ -3632,7 +3633,7 @@ sf_private void sf_graphics_try_to_rebuild_swapchain(struct sf_graphics_context 
 	//	2. Be a two step process
 	// For now, we first deinit the old swapchain before creating the new one and just reuse the current arena
 
-	sf_graphics_device_deinit_swapchain(context->device, context->swapchain);
+	sf_graphics_device_destroy_swapchain(context->device, context->swapchain);
 	context->swapchain = NULL;
 
 	sf_arena_clear(&context->swapchain_arenas[context->current_swapchain_arena_index]);
@@ -3640,7 +3641,7 @@ sf_private void sf_graphics_try_to_rebuild_swapchain(struct sf_graphics_context 
 	new_arena_index = context->current_swapchain_arena_index;
 	arena = &context->swapchain_arenas[new_arena_index];
 
-	context->swapchain = sf_graphics_device_init_swapchain(arena, context->device, NULL, &context->info.swapchain_info);
+	context->swapchain = sf_graphics_device_create_swapchain(arena, context->device, NULL, &context->info.swapchain_info);
 }
 
 sf_public void sf_graphics_begin_frame(struct sf_graphics_context *context) {
@@ -3857,8 +3858,8 @@ sf_public void sf_graphics_command_draw_indexed(struct sf_graphics_context *cont
 
 	vkCmdDrawIndexed(frame->command_buffer->vk.command_buffer, index_count, instance_count, first_index, vertex_offset, first_instance);
 }
-sf_public struct sf_graphics_pipeline *sf_graphics_init_pipeline(struct sf_graphics_context *context, struct sf_graphics_init_pipeline_info const *info) {
-	struct sf_graphics_init_pipeline_info tmp_info = {0};
+sf_public struct sf_graphics_pipeline *sf_graphics_create_pipeline(struct sf_graphics_context *context, struct sf_graphics_pipeline_create_info const *info) {
+	struct sf_graphics_pipeline_create_info tmp_info = {0};
 
 	if (!context || !info)
 		return NULL;
@@ -3873,65 +3874,65 @@ sf_public struct sf_graphics_pipeline *sf_graphics_init_pipeline(struct sf_graph
 			return NULL;
 	}
 
-	return sf_graphics_device_init_pipeline(&context->arena, context->device, &tmp_info);
+	return sf_graphics_device_create_pipeline(&context->arena, context->device, &tmp_info);
 }
 
-sf_public void sf_graphics_deinit_pipeline(struct sf_graphics_context *context, struct sf_graphics_pipeline *pipeline) {
+sf_public void sf_graphics_destroy_pipeline(struct sf_graphics_context *context, struct sf_graphics_pipeline *pipeline) {
 	if (!context || !pipeline)
 		return;
 
 	sf_graphics_device_wait_idle(context->device);
-	sf_graphics_device_deinit_pipeline(context->device, pipeline);
+	sf_graphics_device_destroy_pipeline(context->device, pipeline);
 }
 
-sf_public struct sf_graphics_shader *sf_graphics_init_shader(struct sf_graphics_context *context, u64 spirv_code_size_in_bytes, void const *spirv_code) {
+sf_public struct sf_graphics_shader *sf_graphics_create_shader(struct sf_graphics_context *context, u64 spirv_code_size_in_bytes, void const *spirv_code) {
 	if (!context)
 		return NULL;
 
-	return sf_graphics_device_init_shader(&context->arena, context->device, spirv_code_size_in_bytes, spirv_code);
+	return sf_graphics_device_create_shader(&context->arena, context->device, spirv_code_size_in_bytes, spirv_code);
 }
 
-sf_public struct sf_graphics_shader *sf_graphics_init_shader_from_file(struct sf_arena *arena, struct sf_graphics_context *context, struct sf_string path) {
+sf_public struct sf_graphics_shader *sf_graphics_create_shader_from_file(struct sf_arena *arena, struct sf_graphics_context *context, struct sf_string path) {
 	struct sf_string code = sf_os_load_file_into_string(arena, path);
 
 	if (!code.data || !code.size)
 		return NULL;
 
-	return sf_graphics_init_shader(context, code.size, code.data);
+	return sf_graphics_create_shader(context, code.size, code.data);
 }
 
-sf_public void sf_graphics_deinit_shader(struct sf_graphics_context *context, struct sf_graphics_shader *shader) {
+sf_public void sf_graphics_destroy_shader(struct sf_graphics_context *context, struct sf_graphics_shader *shader) {
 	if (!context)
 		return;
 
-	sf_graphics_device_deinit_shader(context->device, shader);
+	sf_graphics_device_destroy_shader(context->device, shader);
 }
 
-sf_public struct sf_graphics_image *sf_graphics_init_image(struct sf_graphics_context *context, struct sf_graphics_init_image_info const *info) {
+sf_public struct sf_graphics_image *sf_graphics_create_image(struct sf_graphics_context *context, struct sf_graphics_image_create_info const *info) {
 	if (!context || !info)
 		return NULL;
 
-	return sf_graphics_device_init_image(&context->arena, context->device, info);
+	return sf_graphics_device_create_image(&context->arena, context->device, info);
 }
 
-sf_public void sf_graphics_deinit_image(struct sf_graphics_context *context, struct sf_graphics_image *image) {
+sf_public void sf_graphics_destroy_image(struct sf_graphics_context *context, struct sf_graphics_image *image) {
 	if (!context || !image)
 		return;
 
-	sf_graphics_device_deinit_image(context->device, image);
+	sf_graphics_device_destroy_image(context->device, image);
 }
 
-sf_public struct sf_graphics_buffer *sf_graphics_init_buffer(struct sf_graphics_context *context, struct sf_graphics_init_buffer_info const *info) {
+sf_public struct sf_graphics_buffer *sf_graphics_create_buffer(struct sf_graphics_context *context, struct sf_graphics_buffer_create_info const *info) {
 	if (!context || !info)
 		return NULL;
 
-	return sf_graphics_device_init_buffer(&context->arena, context->device, info);
+	return sf_graphics_device_create_buffer(&context->arena, context->device, info);
 }
 
-sf_public void sf_graphics_deinit_buffer(struct sf_graphics_context *context, struct sf_graphics_buffer *buffer) {
+sf_public void sf_graphics_destroy_buffer(struct sf_graphics_context *context, struct sf_graphics_buffer *buffer) {
 	if (!context || !buffer)
 		return;
 
-	sf_graphics_device_deinit_buffer(context->device, buffer);
+	sf_graphics_device_destroy_buffer(context->device, buffer);
 }
 
