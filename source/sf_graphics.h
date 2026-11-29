@@ -494,7 +494,6 @@ sf_public void sf_graphics_destroy_image(struct sf_graphics_context *context, st
 sf_public struct sf_graphics_buffer *sf_graphics_create_buffer(struct sf_graphics_context *context, struct sf_graphics_buffer_create_info const *info);
 sf_public void sf_graphics_destroy_buffer(struct sf_graphics_context *context, struct sf_graphics_buffer *buffer);
 
-
 sf_public struct sf_graphics_shader *sf_graphics_create_shader(struct sf_graphics_context *context, u64 spirv_code_size_in_bytes, void const *spirv_code);
 sf_public struct sf_graphics_shader *sf_graphics_create_shader_from_file(struct sf_arena *arena, struct sf_graphics_context *context, struct sf_string path);
 sf_public void sf_graphics_destroy_shader(struct sf_graphics_context *context, struct sf_graphics_shader *shader);

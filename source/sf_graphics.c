@@ -3094,6 +3094,10 @@ sf_private void sf_graphics_vulkan_load_color_blend_attachment_state_array(struc
 	out->size = i;
 }
 
+sf_private sf_bool sf_graphics_check_pipeline_create_info(struct sf_graphics_pipeline_create_info const *info) {
+	return info && info->reference_render_target  && info->vertex_shader  && info->fragment_shader  && (info->vertex_layout.attribute_count < SF_SIZE(info->vertex_layout.attributes));
+}
+
 sf_private struct sf_graphics_pipeline *sf_graphics_device_create_pipeline(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_pipeline_create_info const *info) {
 	VkPipelineShaderStageCreateInfo shader_stages[2] = {0};
 	VkPipelineVertexInputStateCreateInfo vertex_input_info = {0};
@@ -3113,7 +3117,7 @@ sf_private struct sf_graphics_pipeline *sf_graphics_device_create_pipeline(struc
 	struct sf_graphics_vulkan_color_blend_attachment_state_array color_blend_attachment_states = {0};
 	
 
-	if (!arena || !device || !info || !info->reference_render_target || !info->vertex_shader || !info->fragment_shader)
+	if (!arena || !device || !sf_graphics_check_pipeline_create_info(info))
 		return NULL;
 
 	pipeline = sf_arena_allocate(arena, sizeof(*pipeline));
@@ -3739,7 +3743,7 @@ sf_public sf_bool sf_graphics_is_command_buffer_recording(struct sf_graphics_com
 }
 
 sf_public void sf_graphics_command_bind_pipeline(struct sf_graphics_command_buffer *command_buffer, struct sf_graphics_pipeline *pipeline) {
-	if (!command_buffer || !command_buffer->vk.command_buffer || !pipeline || !pipeline->vk.pipeline)
+	if (!command_buffer || !sf_graphics_is_command_buffer_recording(command_buffer) || !pipeline || !pipeline->vk.pipeline)
 		return;
 
 	vkCmdBindPipeline(command_buffer->vk.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->vk.pipeline);
@@ -3751,7 +3755,7 @@ sf_public void sf_graphics_command_bind_pipeline_to_current_frame(struct sf_grap
 }
 
 sf_public void sf_graphics_command_bind_vertex_buffer(struct sf_graphics_command_buffer *command_buffer, struct sf_graphics_buffer *vertex_buffer, u64 offset) {
-	if (!command_buffer || !command_buffer->vk.command_buffer || !vertex_buffer || !vertex_buffer->vk.buffer)
+	if (!command_buffer || !sf_graphics_is_command_buffer_recording(command_buffer) || !vertex_buffer || !vertex_buffer->vk.buffer)
 		return;
 
 	vkCmdBindVertexBuffers(command_buffer->vk.command_buffer, 0, 1, &vertex_buffer->vk.buffer, &offset);
@@ -3807,7 +3811,7 @@ sf_public void *sf_graphics_command_allocate_and_bind_immediate_uniform_memory_t
 		return NULL;
 
 	frame = sf_graphics_get_current_frame(context);
-	if (!frame->command_buffer || !frame->command_buffer->vk.command_buffer)
+	if (!sf_graphics_is_command_buffer_recording(frame->command_buffer))
 		return NULL;
 
 
@@ -3826,7 +3830,7 @@ sf_public void sf_graphics_command_bind_image_to_slot0(struct sf_graphics_contex
 		return;
 
 	frame = sf_graphics_get_current_frame(context);
-	if (!frame->command_buffer || !frame->command_buffer->vk.command_buffer)
+	if (!sf_graphics_is_command_buffer_recording(frame->command_buffer))
 		return;
 
 	vkCmdBindDescriptorSets(frame->command_buffer->vk.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, context->device->vk.general_pipeline_layout, 2, 1, &image->vk.descriptor_set, 0, NULL);
@@ -3839,7 +3843,7 @@ sf_public void sf_graphics_command_bind_image_to_slot1(struct sf_graphics_contex
 		return;
 
 	frame = sf_graphics_get_current_frame(context);
-	if (!frame->command_buffer || !frame->command_buffer->vk.command_buffer)
+	if (!sf_graphics_is_command_buffer_recording(frame->command_buffer))
 		return;
 
 	vkCmdBindDescriptorSets(frame->command_buffer->vk.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, context->device->vk.general_pipeline_layout, 3, 1, &image->vk.descriptor_set, 0, NULL);
@@ -3853,7 +3857,7 @@ sf_public void sf_graphics_command_draw_indexed(struct sf_graphics_context *cont
 		return;
 
 	frame = sf_graphics_get_current_frame(context);
-	if (!frame->command_buffer || !frame->command_buffer->vk.command_buffer)
+	if (!sf_graphics_is_command_buffer_recording(frame->command_buffer))
 		return;
 
 	vkCmdDrawIndexed(frame->command_buffer->vk.command_buffer, index_count, instance_count, first_index, vertex_offset, first_instance);
