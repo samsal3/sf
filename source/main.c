@@ -4,9 +4,6 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-
-
-
 int main(void) {
 	struct sf_arena arena = {0};
 	struct sf_os_window *window = NULL;

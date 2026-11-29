@@ -176,6 +176,7 @@ struct sf_graphics_device {
 		VkPhysicalDevice physical_device;
 		VkPhysicalDeviceProperties physical_device_properties;
 		VkPhysicalDeviceFeatures physical_device_features;
+		VkPhysicalDeviceFeatures enabled_physical_device_features;
 		VkSurfaceCapabilitiesKHR physical_device_surface_capabilities;
 		VkDevice device;
 

@@ -497,6 +497,10 @@ sf_private struct sf_graphics_device *sf_graphics_create_device(struct sf_arena 
 		VkDeviceQueueCreateInfo queue_infos[2] = {0};
 		VkDeviceCreateInfo device_info = {0};
 
+                if (device->vk.physical_device_features.samplerAnisotropy) {
+                        device->vk.enabled_physical_device_features.samplerAnisotropy = VK_TRUE;
+                }
+
 		queue_infos[0].sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
 		queue_infos[0].pNext = NULL;
 		queue_infos[0].flags = 0;
@@ -523,7 +527,7 @@ sf_private struct sf_graphics_device *sf_graphics_create_device(struct sf_arena 
 		device_info.ppEnabledLayerNames = NULL; // NOTE(samuel): deprecated
 		device_info.enabledExtensionCount = create_info->vk.device_extension_count;
 		device_info.ppEnabledExtensionNames = create_info->vk.device_extensions;
-		device_info.pEnabledFeatures = &device->vk.physical_device_features; 
+		device_info.pEnabledFeatures = &device->vk.enabled_physical_device_features;
 
 		if (!SF_VULKAN_CHECK(vkCreateDevice(device->vk.physical_device, &device_info, device->vk.allocation_callbacks, &device->vk.device))) {
 			device->vk.device = VK_NULL_HANDLE;
@@ -2222,7 +2226,6 @@ sf_private struct sf_graphics_buffer *sf_graphics_device_create_buffer_and_uploa
 		info.usage = usage;
 		info.usage |= SF_GRAPHICS_BUFFER_USAGE_TRANSFER_DESTINATION;
 		info.memory_properties = memory_properties;
-
 
 		result_buffer = sf_graphics_device_create_buffer(arena, device, &info);
 		if (!result_buffer)
