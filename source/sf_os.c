@@ -19,13 +19,13 @@ sf_private struct sf_string sf_os_path_to_local(struct sf_arena *arena, struct s
 #if SF_ENV_OS_WINDOWS
 	u32 i = 0;
 	struct sf_string result = {0};
-	char *data = sf_arena_allocate(arena, path.size);
+	unsigned char *data = sf_arena_allocate(arena, path.size);
 	
 	if (!data)
 		return result;
 
-	for (i = 0; i < result.size; ++i) {
-		data[i] = result.data[i] == '/' ? '\\' : result.data[i];
+	for (i = 0; i < path.size; ++i) {
+		data[i] = path.data[i] == '/' ? '\\' : path.data[i];
 	}
 
 	result.data = data;
