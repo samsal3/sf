@@ -229,13 +229,13 @@ sf_public sf_bool sf_os_window_should_close(struct sf_os_window *window) {
 sf_public void sf_os_window_get_size(struct sf_os_window *window, u32 *width, u32 *height) {
 	NSRect backing = NSZeroRect;
 
-	if (!window || !window->ns_view) {
-		if (width)
-			*width = 0;
-		if (height)
-			*height = 0;
+	if (width)
+		*width = 0;
+	if (height)
+		*height = 0;
+
+	if (!window || !window->ns_view)
 		return;
-	}
 
 	backing = [window->ns_view convertRectToBacking:[window->ns_view bounds]];
 
@@ -249,6 +249,9 @@ sf_public char const **sf_os_get_required_vulkan_instance_extensions(u32 *count)
 	sf_local_persist char const *extensions[] = {
 	    VK_KHR_SURFACE_EXTENSION_NAME,
 	    VK_EXT_METAL_SURFACE_EXTENSION_NAME,
+	    VK_EXT_DEBUG_UTILS_EXTENSION_NAME,
+	    "VK_KHR_portability_enumeration",
+	    "VK_KHR_get_physical_device_properties2",
 	};
 
 	if (count)
@@ -294,11 +297,6 @@ sf_private void sf_os_request_surface_dimension(void *data, u32 *width, u32 *hei
 }
 
 sf_public void sf_os_fill_graphics_context_create_info(struct sf_arena *arena, struct sf_os_window *window, struct sf_graphics_context_create_info *info) {
-	u32 base_instance_extension_count = 0;
-	char const **base_instance_extensions = NULL;
-
-	u32 required_instance_extension_count = 0;
-
 	sf_local_persist char const *validation_layers[] = {"VK_LAYER_KHRONOS_validation"};
 	sf_local_persist char const *device_extensions[] = {
 	    VK_KHR_SWAPCHAIN_EXTENSION_NAME,
@@ -328,21 +326,7 @@ sf_public void sf_os_fill_graphics_context_create_info(struct sf_arena *arena, s
 	info->swapchain_info.depth_stencil_clear_value.data.depth_stencil.depth = 1.0F;
 	info->swapchain_info.depth_stencil_clear_value.data.depth_stencil.stencil = 0.0F;
 
-	base_instance_extensions = sf_os_get_required_vulkan_instance_extensions(&base_instance_extension_count);
-
-	required_instance_extension_count = base_instance_extension_count + 3;
-	info->device_info.vk.instance_extensions = sf_arena_allocate(arena, (required_instance_extension_count) * sizeof(char const *));
-	if (info->device_info.vk.instance_extensions) {
-		u32 i = 0;
-		info->device_info.vk.instance_extension_count = required_instance_extension_count;
-
-		for (i = 0; i < base_instance_extension_count; ++i)
-			info->device_info.vk.instance_extensions[i] = base_instance_extensions[i];
-
-		info->device_info.vk.instance_extensions[base_instance_extension_count + 0] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
-		info->device_info.vk.instance_extensions[base_instance_extension_count + 1] = "VK_KHR_portability_enumeration";
-		info->device_info.vk.instance_extensions[base_instance_extension_count + 2] = "VK_KHR_get_physical_device_properties2";
-	}
+	info->device_info.vk.instance_extensions = sf_os_get_required_vulkan_instance_extensions(&info->device_info.vk.instance_extension_count);
 
 	info->device_info.vk.instance_layer_count = SF_SIZE(validation_layers);
 	info->device_info.vk.instance_layers = validation_layers;
