@@ -9,3 +9,12 @@ format.sh
 CLAUDE.md
 build-tests
 tests
+*.o
+*.obj
+*.pdb
+*.ilk
+sf_main
+sf_main.exe
+glsl/*.spv
+xdg-*-protocol.c
+xdg-*-client-protocol.h

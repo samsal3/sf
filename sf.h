@@ -1,10 +1,164 @@
-#ifndef SF_GRAPHICS_RENDERER_H
-#define SF_GRAPHICS_RENDERER_H
+#ifndef SF_H
+#define SF_H
 
-#include "sf_core.h"
+#include <stdint.h>
+#include <assert.h>
 
-#include <vulkan/vulkan.h>
-#include <GLFW/glfw3.h>
+#define SF_ENV_OS_WINDOWS 0
+#define SF_ENV_OS_MACOS   0
+#define SF_ENV_OS_LINUX   0
+#define SF_ENV_OS_UNKNOWN 0
+
+#if defined(_WIN32) || defined(_WIN64)
+	#undef  SF_ENV_OS_WINDOWS
+	#define SF_ENV_OS_WINDOWS 1
+	#define SF_ENV_OS_NAME "Windows"
+#elif defined(__APPLE__) && defined(__MACH__)
+	#undef  SF_ENV_OS_MACOS
+	#define SF_ENV_OS_MACOS 1
+	#define SF_ENV_OS_NAME "macOS"
+#elif defined(__linux__) || defined(__linux)
+	#undef  SF_ENV_OS_LINUX
+	#define SF_ENV_OS_LINUX 1
+	#define SF_ENV_OS_NAME "Linux"
+#else
+	#undef  SF_ENV_OS_UNKNOWN
+	#define SF_ENV_OS_UNKNOWN 1
+	#define SF_ENV_OS_NAME "Unknown OS"
+#endif
+
+#define SF_ENV_COMPILER_CLANG   0
+#define SF_ENV_COMPILER_GCC     0
+#define SF_ENV_COMPILER_MSVC    0
+#define SF_ENV_COMPILER_UNKNOWN 0
+
+#if defined(__clang__)
+	#undef  SF_ENV_COMPILER_CLANG
+	#define SF_ENV_COMPILER_CLANG 1
+	#define SF_ENV_COMPILER_NAME "Clang"
+#elif defined(__GNUC__)
+	#undef  SF_ENV_COMPILER_GCC
+	#define SF_ENV_COMPILER_GCC 1
+	#define SF_ENV_COMPILER_NAME "GCC"
+#elif defined(_MSC_VER)
+	#undef  SF_ENV_COMPILER_MSVC
+	#define SF_ENV_COMPILER_MSVC 1
+	#define SF_ENV_COMPILER_NAME "MSVC"
+#else
+	#undef  SF_ENV_COMPILER_UNKNOWN
+	#define SF_ENV_COMPILER_UNKNOWN 1
+	#define SF_ENV_COMPILER_NAME "Unknown compiler"
+#endif
+
+#define SF_ENV_ARCH_X86_64  0
+#define SF_ENV_ARCH_X86     0
+#define SF_ENV_ARCH_ARM64   0
+#define SF_ENV_ARCH_ARM     0
+#define SF_ENV_ARCH_UNKNOWN 0
+
+#if defined(__x86_64__) || defined(__x86_64) || defined(__amd64__)  || defined(__amd64)  || defined(_M_X64) || defined(_M_AMD64)
+	#undef  SF_ENV_ARCH_X86_64
+	#define SF_ENV_ARCH_X86_64 1
+	#define SF_ENV_ARCH_NAME "x86_64"
+	#define SF_ENV_ARCH_BITS 64
+#elif defined(__i386__) || defined(__i386) || defined(_M_IX86)  || defined(_X86_)
+	#undef  SF_ENV_ARCH_X86
+	#define SF_ENV_ARCH_X86 1
+	#define SF_ENV_ARCH_NAME "x86"
+	#define SF_ENV_ARCH_BITS 32
+#elif defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+	#undef  SF_ENV_ARCH_ARM64
+	#define SF_ENV_ARCH_ARM64 1
+	#define SF_ENV_ARCH_NAME "ARM64"
+	#define SF_ENV_ARCH_BITS 64
+#elif defined(__arm__) || defined(__arm) || defined(_M_ARM)
+	#undef  SF_ENV_ARCH_ARM
+	#define SF_ENV_ARCH_ARM 1
+	#define SF_ENV_ARCH_NAME "ARM"
+	#define SF_ENV_ARCH_BITS 32
+#else
+	#undef  SF_ENV_ARCH_UNKNOWN
+	#define SF_ENV_ARCH_UNKNOWN 1
+	#define SF_ENV_ARCH_NAME "Unknown architecture"
+	#define SF_ENV_ARCH_BITS 0
+#endif
+
+
+#define SF_OFFSET_OF(type, name) ((intptr_t)&(((type *)NULL)->name))
+#define SF_SIZE(a) (sizeof(a) / sizeof(0 [a]))
+#define SF_MIN(a, b) ((a) < (b) ? (a) : (b))
+#define SF_MAX(a, b) ((a) > (b) ? (a) : (b))
+#define SF_CLAMP(v, l, h) SF_MAX(SF_MIN(v, h), l)
+#define SF_FALSE 0
+#define SF_TRUE 1
+#define SF_KB(n) ((u64)(n) * 1024)
+#define SF_MB(n) ((u64)(n) * 1024 * 1024)
+#define SF_GB(n) ((u64)(n) * 1024 * 1024 * 1024)
+#define SF_UNUSED(x) (void)(x)
+
+#define SF_STATIC_ASSERT(e, msg) ((void)sizeof(char[(e) ? 1 : -1]))
+#define SF_ASSERT assert
+#define SF_STRING(str) sf_string_from_literal(str, SF_SIZE(str) - 1)
+
+#define SF_ARRAY_INIT(a, value)                     \
+	do {                                        \
+		size_t i_;                          \
+		for (i_ = 0; i_ < SF_SIZE(a); ++i_) \
+			(a)[i_] = value;            \
+	} while (0)
+
+#define SF_MEMORY_COPY(destination, source, size)                                     \
+	do {                                                                          \
+		u64 i_;                                                               \
+		for (i_ = 0; i_ < size; ++i_)                                         \
+			((sf_byte *)destination)[i_] = ((sf_byte const *)source)[i_]; \
+	} while (0)
+
+#define SF_MEMORY_SET(destination, value, size)                          \
+	do {                                                             \
+		u64 i_;                                                  \
+		for (i_ = 0; i_ < size; ++i_)                            \
+			((sf_byte *)destination)[i_] = ((sf_byte)value); \
+	} while (0)
+
+#define SF_SWAP(type, a, b)    \
+	do {                   \
+		type t_ = (a); \
+		(a) = (b);     \
+		(b) = t_;      \
+	} while (0)
+
+#define sf_public
+#define sf_private static
+#define sf_local_persist static
+
+typedef unsigned char sf_byte;
+typedef uint32_t u32;
+typedef int32_t i32;
+typedef uint64_t u64;
+
+typedef int32_t sf_bool;
+
+struct sf_arena {
+	sf_byte *data;
+	u64 position;
+	u64 alignment;
+	u64 capacity;
+};
+
+struct sf_string {
+	u64 size;
+	char const *data;
+};
+
+sf_public void *sf_arena_allocate(struct sf_arena *arena, u64 size);
+sf_public void sf_arena_scratch(struct sf_arena *arena, u64 capacity, struct sf_arena *out);
+sf_public void sf_arena_clear(struct sf_arena *arena);
+sf_public struct sf_string sf_string_from_non_literal(char const *non_literal, u64 max_size);
+sf_public sf_bool sf_string_compare(struct sf_string lhs, struct sf_string rhs, u64 max_size);
+sf_public struct sf_string sf_string_clone(struct sf_arena *arena, struct sf_string s);
+sf_public struct sf_string sf_string_null_terminate(struct sf_arena *arena, struct sf_string s);
+sf_public struct sf_string sf_string_from_literal(char const *str, u64 size);
 
 #define SF_GRAPHICS_MAX_GARBAGE_ITEM_COUNT 64
 #define SF_GRAPHICS_MAX_FRAMES_IN_FLIGHT_COUNT 3
@@ -135,8 +289,20 @@ enum sf_graphics_command_buffer_usage {
 };
 typedef u32 sf_graphics_command_buffer_usage_flags;
 
-
 struct sf_graphics_device;
+struct sf_graphics_swapchain;
+struct sf_graphics_image;
+struct sf_graphics_buffer;
+struct sf_graphics_semaphore;
+struct sf_graphics_fence;
+struct sf_graphics_shader;
+struct sf_graphics_render_target;
+struct sf_graphics_dynamic_buffer;
+struct sf_graphics_frame;
+struct sf_graphics_pipeline;
+struct sf_graphics_context;
+struct sf_graphics_command_buffer;
+struct sf_graphics_memory_allocation;
 
 typedef void (*sf_graphics_create_surface_callback)(void *data, struct sf_graphics_device *device);
 typedef void (*sf_graphics_request_surface_dimensions_callback)(void *data, u32 *width, u32 *height);
@@ -159,55 +325,8 @@ struct sf_graphics_device_create_info {
 
 		u32 device_extension_count;
 		char const **device_extensions;
-		
-		VkAllocationCallbacks const *allocation_callbacks;
 	} vk;
 };
-
-struct sf_graphics_device {
-	struct sf_graphics_device_create_info info;
-
-	struct {
-		VkAllocationCallbacks const *allocation_callbacks;
-		VkInstance instance;
-		VkDebugUtilsMessengerEXT validation_messenger;
-		VkSurfaceKHR surface;
-
-		VkPhysicalDevice physical_device;
-		VkPhysicalDeviceProperties physical_device_properties;
-		VkPhysicalDeviceFeatures physical_device_features;
-		VkPhysicalDeviceFeatures enabled_physical_device_features;
-		VkSurfaceCapabilitiesKHR physical_device_surface_capabilities;
-		VkDevice device;
-
-		u32 graphics_queue_family_index;
-		u32 present_queue_family_index;
-		u32 compute_queue_family_index;
-
-		VkQueue graphics_queue;
-		VkQueue present_queue;
-		VkQueue compute_queue;
-
-
-		VkDescriptorPool global_descriptor_pool;
-		VkDescriptorSetLayout image_descriptor_set_layout;
-		VkDescriptorSetLayout uniform_descriptor_set_layout;
-		VkDescriptorSetLayout dynamic_uniform_descriptor_set_layout;
-		VkPipelineLayout general_pipeline_layout;
-		VkSampler linear_sampler;
-
-		PFN_vkCreateDebugUtilsMessengerEXT create_debug_utils_messenger_ext;
-		PFN_vkDestroyDebugUtilsMessengerEXT destroy_debug_utils_messenger_ext;
-	} vk;
-};
-
-struct sf_graphics_memory_allocation {
-	u32 size;
-	struct {
-		VkDeviceMemory memory;
-	} vk;
-};
-
 
 struct sf_graphics_image_create_info {
 	enum sf_graphics_image_type type;
@@ -218,23 +337,6 @@ struct sf_graphics_image_create_info {
 	u32 width;
 	u32 height;
 	u32 mips;
-
-	struct {
-		VkImage not_owned_image;
-	} vk;
-};
-
-struct sf_graphics_image {
-	struct sf_graphics_image_create_info info;
-
-	struct sf_graphics_memory_allocation *memory;
-
-	struct  {
-		VkImage image;
-		VkDeviceMemory memory;
-		VkImageView image_view;
-		VkDescriptorSet descriptor_set;
-	} vk;
 };
 
 struct sf_graphics_buffer_create_info {
@@ -243,51 +345,6 @@ struct sf_graphics_buffer_create_info {
 	sf_graphics_buffer_usage_flags usage;
 	sf_graphics_memory_property_flags memory_properties;
 };
-
-
-struct sf_graphics_buffer {
-	struct sf_graphics_buffer_create_info info;
-
-	void *cpu_mapped_data;
-	sf_bool is_dynamic;
-
-	struct {
-		VkBuffer buffer;
-		VkDeviceMemory memory;
-		VkDescriptorSet descriptor_set;
-	} vk;
-};
-
-struct sf_graphics_command_buffer {
-	sf_bool is_recording;
-	sf_bool is_executable;
-	sf_graphics_command_buffer_usage_flags usage;
-
-	struct {
-		VkCommandPool command_pool;
-		VkCommandBuffer command_buffer;
-	} vk;
-};
-
-struct sf_graphics_semaphore {
-	struct {
-		VkSemaphore semaphore;
-	} vk;
-};
-
-struct sf_graphics_fence {
-	struct {
-		VkFence fence;
-	} vk;
-};
-
-struct sf_graphics_shader {
-	struct {
-		VkShaderModule shader;
-	} vk;
-};
-
-
 
 struct sf_graphics_clear_value_rgba {
 	float r;
@@ -319,91 +376,6 @@ struct sf_graphics_swapchain_create_info {
 	struct sf_graphics_clear_value depth_stencil_clear_value;
 };
 
-struct sf_graphics_swapchain {
-	struct sf_graphics_swapchain_create_info info;
-
-	u32 width;
-	u32 height;
-
-	sf_bool is_vsync_enabled;
-
-	enum sf_graphics_format color_format;
-	enum sf_graphics_format depth_stencil_format;
-
-	u32 clamped_requested_image_count;
-
-	u32 image_count;
-	struct sf_graphics_image *images[SF_GRAPHICS_MAX_SWAPCHAIN_IMAGE_COUNT];
-
-	u32 draw_complete_semaphore_count;
-	struct sf_graphics_semaphore *draw_complete_semaphores[SF_GRAPHICS_MAX_SWAPCHAIN_IMAGE_COUNT];
-
-	u32 render_target_count;
-	struct sf_graphics_render_target *render_targets[SF_GRAPHICS_MAX_SWAPCHAIN_IMAGE_COUNT];
-
-	u32 current_image_index;
-
-	struct {
-		VkSwapchainKHR swapchain;
-		VkColorSpaceKHR color_space;
-		VkPresentModeKHR present_mode;
-	} vk;
-};
-
-struct sf_graphics_render_target_create_info {
-	u32 width; 
-	u32 height; 
-	enum sf_graphics_format color_attachment_format; 
-	struct sf_graphics_clear_value color_clear_value;
-
-	enum sf_graphics_sample_count sample_count;
-
-	enum sf_graphics_format depth_stencil_attachment_format;
-	struct sf_graphics_clear_value depth_stencil_clear_value;
-
-	sf_bool output_image_will_be_presented;
-	struct sf_graphics_image *output_image;
-};
-
-struct sf_graphics_render_target {
-	struct sf_graphics_render_target_create_info info;
-
-	struct sf_graphics_image *color_attachment;
-	struct sf_graphics_image *resolve_attachment;
-	struct sf_graphics_image *depth_stencil_attachment;
-
-	struct {
-		VkRenderPass render_pass;
-		VkFramebuffer framebuffer;
-	} vk;
-};
-
-struct sf_graphics_dynamic_buffer_allocation {
-	struct sf_graphics_buffer *buffer;
-	u64 offset64;
-	u32 offset32;
-	void *memory;
-};
-
-struct sf_graphics_dynamic_buffer {
-	struct sf_graphics_buffer *buffer;
-
-	struct sf_arena mapped_buffer_arena;
-
-	u32 garbage_buffer_count;
-	struct sf_graphics_buffer *garbage_buffers[SF_GRAPHICS_MAX_GARBAGE_ITEM_COUNT];
-};
-
-struct sf_graphics_frame {
-	struct sf_graphics_semaphore *image_acquired_semaphore;
-	struct sf_graphics_fence *in_flight_fence;
-	struct sf_graphics_command_buffer *command_buffer;
-
-	struct sf_graphics_dynamic_buffer *uniform_buffer;
-	struct sf_graphics_dynamic_buffer *index_buffer;
-	struct sf_graphics_dynamic_buffer *vertex_buffer;
-};
-
 struct sf_graphics_vertex_layout_attribute {
 	enum sf_graphics_format format;
 	u32 offset;
@@ -422,17 +394,6 @@ struct sf_graphics_pipeline_create_info {
 	struct sf_graphics_shader const *fragment_shader;
 };
 
-
-struct sf_graphics_pipeline {
-	struct sf_graphics_pipeline_create_info info;
-
-	struct {
-		VkPipeline pipeline;
-	} vk;
-};
-
-
-
 struct sf_graphics_context_create_info {
 	struct sf_arena *arena;
 	
@@ -440,28 +401,6 @@ struct sf_graphics_context_create_info {
 	
 	struct sf_graphics_device_create_info device_info;
 	struct sf_graphics_swapchain_create_info swapchain_info;
-};
-
-struct sf_graphics_context {
-	struct sf_graphics_context_create_info info;
-
-	struct sf_arena arena;
-
-	struct sf_graphics_device *device;
-
-	u32 current_swapchain_arena_index;
-	struct sf_arena swapchain_arenas[2];
-
-	struct sf_graphics_swapchain *swapchain;
-
-	sf_bool skip_end_frame;
-	u32 current_frame_index;
-	u32 frame_count;
-
-	struct sf_graphics_image *default_bound_image;
-
-
-	struct sf_graphics_frame *frames[SF_GRAPHICS_MAX_FRAMES_IN_FLIGHT_COUNT];
 };
 
 struct sf_graphics_vertex {
@@ -478,7 +417,6 @@ struct sf_graphics_vertex_33 {
 	vec3 position;
 	vec3 color;
 };
-
 
 sf_public struct sf_graphics_context *sf_graphics_create_context(struct sf_arena *arena, struct sf_graphics_context_create_info *create_info);
 sf_public void sf_graphics_destroy_context(struct sf_graphics_context *context);
@@ -509,5 +447,24 @@ sf_public void sf_graphics_command_bind_image_to_slot0(struct sf_graphics_contex
 sf_public void sf_graphics_command_bind_image_to_slot1(struct sf_graphics_context *context, struct sf_graphics_image *image);
 
 sf_public void sf_graphics_command_draw_indexed(struct sf_graphics_context *context, u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset, u32 first_instance);
+
+struct sf_os_window;
+
+sf_public struct sf_string sf_os_load_file_into_string(struct sf_arena *arena, struct sf_string path);
+
+sf_public sf_bool sf_os_init(void);
+sf_public void sf_os_shutdown(void);
+
+sf_public struct sf_os_window *sf_os_create_window(struct sf_arena *arena, u32 width, u32 height, struct sf_string title);
+sf_public void sf_os_destroy_window(struct sf_os_window *window);
+
+sf_public void sf_os_process_events(struct sf_os_window *window);
+sf_public sf_bool sf_os_window_should_close(struct sf_os_window *window);
+sf_public void sf_os_window_get_size(struct sf_os_window *window, u32 *width, u32 *height);
+sf_public void sf_os_fill_graphics_context_create_info(struct sf_arena *arena, struct sf_os_window *window, struct sf_graphics_context_create_info *info);
+
+sf_public void *sf_image_load_from_file(struct sf_arena *arena, struct sf_string path, u32 *width, u32 *height, enum sf_graphics_format *format);
+sf_public void sf_image_free(void *image_data);
+
 
 #endif

@@ -1,8 +1,4 @@
-#include "sf_graphics.h"
-
-#include "sf_image.h"
-#include "sf_environment.h"
-#include "sf_os.h"
+#include "sf_vulkan.h"
 
 #include <stdio.h>
 
@@ -395,7 +391,6 @@ sf_private struct sf_graphics_device *sf_graphics_create_device(struct sf_arena 
 		return NULL;
 	
 	device->info = *create_info;
-	device->vk.allocation_callbacks = create_info->vk.allocation_callbacks;
 
 	vkEnumerateInstanceVersion(&vk_api_version);
 	if (vk_api_version < vk_required_api_version)
@@ -1230,7 +1225,7 @@ sf_public void sf_graphics_device_destroy_image(struct sf_graphics_device *devic
 				image->vk.image_view = VK_NULL_HANDLE;
 			}
 
-			if (image->vk.image != image->info.vk.not_owned_image) {
+			if (image->vk.image != image->vk.not_owned_image) {
 				if (image->vk.memory) {
 					vkFreeMemory(device->vk.device, image->vk.memory, device->vk.allocation_callbacks);
 					image->vk.memory = VK_NULL_HANDLE;
@@ -1423,7 +1418,7 @@ sf_private VkImageAspectFlags sf_graphics_get_vulkan_image_aspect_flags_from_for
 	return result;
 }
 
- sf_public struct sf_graphics_image *sf_graphics_device_create_image(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_image_create_info const *info) {
+sf_private struct sf_graphics_image *sf_graphics_device_create_image_with_not_owned_image(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_image_create_info const *info, VkImage not_owned_image) {
 	struct sf_graphics_image *image = NULL;
 
 	if (!device || !device->vk.device || !info)
@@ -1438,8 +1433,9 @@ sf_private VkImageAspectFlags sf_graphics_get_vulkan_image_aspect_flags_from_for
 	if (image->info.mips == SF_GRAPHICS_CALCULATE_MIPS)
 		image->info.mips = sf_graphics_calculate_mips(info->width, info->height);
 
-	if (info->vk.not_owned_image) {
-		image->vk.image = info->vk.not_owned_image;
+	if (not_owned_image) {
+		image->vk.not_owned_image = not_owned_image;
+		image->vk.image = not_owned_image;
 	} else {
 		VkImageCreateInfo image_info = {0};
 
@@ -1539,6 +1535,10 @@ sf_private VkImageAspectFlags sf_graphics_get_vulkan_image_aspect_flags_from_for
 error:
 	sf_graphics_device_destroy_image(device, image);
 	return NULL;
+}
+
+sf_public struct sf_graphics_image *sf_graphics_device_create_image(struct sf_arena *arena, struct sf_graphics_device *device, struct sf_graphics_image_create_info const *info) {
+	return sf_graphics_device_create_image_with_not_owned_image(arena, device, info, VK_NULL_HANDLE);
 }
 
 sf_private void sf_graphics_device_destroy_semaphore(struct sf_graphics_device *device, struct sf_graphics_semaphore *semaphore) {
@@ -2944,9 +2944,8 @@ sf_private struct sf_graphics_swapchain *sf_graphics_device_create_swapchain(str
 		image_info.width = swapchain->width;
 		image_info.height = swapchain->height;
 		image_info.mips = 1;
-		image_info.vk.not_owned_image = swapchain_images.data[i];
 
-		swapchain->images[i] = sf_graphics_device_create_image(arena, device, &image_info);
+		swapchain->images[i] = sf_graphics_device_create_image_with_not_owned_image(arena, device, &image_info, swapchain_images.data[i]);
 		if (!swapchain->images[i])
 			goto error;
 	}
@@ -3047,9 +3046,9 @@ struct sf_graphics_vulkan_vertex_layout_description {
 };
 
 sf_private void sf_graphics_vulkan_fill_vulkan_vertex_layout_description(struct sf_graphics_vertex_layout const *layout, struct sf_graphics_vulkan_vertex_layout_description *out_layout) {
-	SF_STATIC_ASSERT(SF_SIZE(layout->attributes) == SF_SIZE(out_layout->attribute_descriptions), "layout attribute sizes don't match");
-
 	u32 i = 0;
+
+	SF_STATIC_ASSERT(SF_SIZE(layout->attributes) == SF_SIZE(out_layout->attribute_descriptions), "layout attribute sizes don't match");
 
 	if (!layout || !out_layout)
 		return;
@@ -3943,3 +3942,88 @@ sf_public void sf_graphics_destroy_buffer(struct sf_graphics_context *context, s
 	sf_graphics_device_destroy_buffer(context->device, buffer);
 }
 
+sf_private void sf_os_init_graphics_surface(void *data, struct sf_graphics_device *device) {
+	struct sf_os_window *window = (struct sf_os_window *)data;
+
+	if (!window || !device || !device->vk.instance)
+		return;
+
+	if (VK_SUCCESS != sf_os_create_vulkan_surface(window, device->vk.instance, device->vk.allocation_callbacks, &device->vk.surface))
+		device->vk.surface = VK_NULL_HANDLE;
+}
+
+sf_private void sf_os_request_surface_dimension(void *data, u32 *width, u32 *height) {
+	struct sf_os_window *window = (struct sf_os_window *)data;
+
+	if (!window)
+		return;
+
+	sf_os_window_get_size(window, width, height);
+}
+
+sf_public void sf_os_fill_graphics_context_create_info(struct sf_arena *arena, struct sf_os_window *window, struct sf_graphics_context_create_info *info) {
+	u32 base_instance_extension_count = 0;
+	char const **base_instance_extensions = NULL;
+
+	u32 required_instance_extension_count = 0;
+
+	sf_local_persist char const *validation_layers[] = {"VK_LAYER_KHRONOS_validation"};
+	sf_local_persist char const *device_extensions[] = {
+	    VK_KHR_SWAPCHAIN_EXTENSION_NAME
+
+#if SF_ENV_OS_MACOS
+	    , "VK_KHR_portability_subset"
+#endif
+	};
+
+	if (!arena || !window || !info)
+		return;
+
+	info->buffering_count = 2;
+	info->device_info.application_name = SF_STRING("test sf application!");
+	info->device_info.plataform_data = window;
+	info->device_info.create_surface = sf_os_init_graphics_surface;
+	info->device_info.request_surface_dimensions = sf_os_request_surface_dimension;
+	info->device_info.vk.request_enable_validation_layers = SF_TRUE;
+	
+	info->swapchain_info.requested_image_count = 3;
+	info->swapchain_info.requested_enable_vsync = SF_TRUE;
+	info->swapchain_info.sample_count = SF_GRAPHICS_SAMPLE_COUNT_1;
+	info->swapchain_info.color_clear_value.type = SF_GRAPHICS_CLEAR_VALUE_TYPE_COLOR;
+	info->swapchain_info.color_clear_value.data.rgba.r = 1.0F;
+	info->swapchain_info.color_clear_value.data.rgba.g = 0.0F;
+	info->swapchain_info.color_clear_value.data.rgba.b = 0.0F;
+	info->swapchain_info.color_clear_value.data.rgba.a = 1.0F;
+
+	info->swapchain_info.depth_stencil_clear_value.type = SF_GRAPHICS_CLEAR_VALUE_TYPE_DEPTH_STENCIL;
+	info->swapchain_info.depth_stencil_clear_value.data.depth_stencil.depth = 1.0F;
+	info->swapchain_info.depth_stencil_clear_value.data.depth_stencil.stencil = 0.0F;
+
+	base_instance_extensions = sf_os_get_required_vulkan_instance_extensions(&base_instance_extension_count);
+
+#if SF_ENV_OS_MACOS
+	required_instance_extension_count = base_instance_extension_count + 3;
+#else
+	required_instance_extension_count = base_instance_extension_count + 1;
+#endif
+	info->device_info.vk.instance_extensions = sf_arena_allocate(arena, (required_instance_extension_count) * sizeof(char const *));
+	if (info->device_info.vk.instance_extensions) {
+		u32 i = 0;
+		info->device_info.vk.instance_extension_count = required_instance_extension_count;
+
+		for (i = 0; i < base_instance_extension_count; ++i)
+			info->device_info.vk.instance_extensions[i] = base_instance_extensions[i];
+
+		info->device_info.vk.instance_extensions[base_instance_extension_count + 0] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+#if SF_ENV_OS_MACOS
+		info->device_info.vk.instance_extensions[base_instance_extension_count + 1] = "VK_KHR_portability_enumeration";
+		info->device_info.vk.instance_extensions[base_instance_extension_count + 2] = "VK_KHR_get_physical_device_properties2";
+#endif
+	}
+
+	info->device_info.vk.instance_layer_count = SF_SIZE(validation_layers);
+	info->device_info.vk.instance_layers = validation_layers;
+
+	info->device_info.vk.device_extension_count = SF_SIZE(device_extensions);
+	info->device_info.vk.device_extensions = device_extensions;
+}

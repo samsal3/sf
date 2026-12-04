@@ -1,5 +1,4 @@
-#include <sf_graphics.h>
-#include <sf_os.h>
+#include "sf.h"
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -23,6 +22,9 @@ int main(void) {
 
 	if (!arena.data)
 		return 0;
+
+	if (!sf_os_init())
+		goto error;
 
 	window = sf_os_create_window(&arena, 800, 600, SF_STRING("sf_graphics test"));
 	if (!window)
@@ -108,6 +110,7 @@ error:
 	sf_graphics_destroy_shader(context, vertex_shader);
 	sf_graphics_destroy_context(context);
 	sf_os_destroy_window(window);
+	sf_os_shutdown();
 	free(arena.data);
 
         return 0;
