@@ -279,3 +279,77 @@ sf_public VkResult sf_os_create_vulkan_surface(struct sf_os_window *window, VkIn
 
 	return create_win32_surface(instance, &info, allocation_callbacks, surface);
 }
+
+sf_private void sf_os_init_graphics_surface(void *data, struct sf_graphics_device *device) {
+	struct sf_os_window *window = (struct sf_os_window *)data;
+
+	if (!window || !device || !device->vk.instance)
+		return;
+
+	if (VK_SUCCESS != sf_os_create_vulkan_surface(window, device->vk.instance, device->vk.allocation_callbacks, &device->vk.surface))
+		device->vk.surface = VK_NULL_HANDLE;
+}
+
+sf_private void sf_os_request_surface_dimension(void *data, u32 *width, u32 *height) {
+	struct sf_os_window *window = (struct sf_os_window *)data;
+
+	if (!window)
+		return;
+
+	sf_os_window_get_size(window, width, height);
+}
+
+sf_public void sf_os_fill_graphics_context_create_info(struct sf_arena *arena, struct sf_os_window *window, struct sf_graphics_context_create_info *info) {
+	u32 base_instance_extension_count = 0;
+	char const **base_instance_extensions = NULL;
+
+	u32 required_instance_extension_count = 0;
+
+	sf_local_persist char const *validation_layers[] = {"VK_LAYER_KHRONOS_validation"};
+	sf_local_persist char const *device_extensions[] = {
+	    VK_KHR_SWAPCHAIN_EXTENSION_NAME
+	};
+
+	if (!arena || !window || !info)
+		return;
+
+	info->buffering_count = 2;
+	info->device_info.application_name = SF_STRING("test sf application!");
+	info->device_info.plataform_data = window;
+	info->device_info.create_surface = sf_os_init_graphics_surface;
+	info->device_info.request_surface_dimensions = sf_os_request_surface_dimension;
+	info->device_info.vk.request_enable_validation_layers = SF_TRUE;
+	
+	info->swapchain_info.requested_image_count = 3;
+	info->swapchain_info.requested_enable_vsync = SF_TRUE;
+	info->swapchain_info.sample_count = SF_GRAPHICS_SAMPLE_COUNT_1;
+	info->swapchain_info.color_clear_value.type = SF_GRAPHICS_CLEAR_VALUE_TYPE_COLOR;
+	info->swapchain_info.color_clear_value.data.rgba.r = 1.0F;
+	info->swapchain_info.color_clear_value.data.rgba.g = 0.0F;
+	info->swapchain_info.color_clear_value.data.rgba.b = 0.0F;
+	info->swapchain_info.color_clear_value.data.rgba.a = 1.0F;
+
+	info->swapchain_info.depth_stencil_clear_value.type = SF_GRAPHICS_CLEAR_VALUE_TYPE_DEPTH_STENCIL;
+	info->swapchain_info.depth_stencil_clear_value.data.depth_stencil.depth = 1.0F;
+	info->swapchain_info.depth_stencil_clear_value.data.depth_stencil.stencil = 0.0F;
+
+	base_instance_extensions = sf_os_get_required_vulkan_instance_extensions(&base_instance_extension_count);
+
+	required_instance_extension_count = base_instance_extension_count + 1;
+	info->device_info.vk.instance_extensions = sf_arena_allocate(arena, (required_instance_extension_count) * sizeof(char const *));
+	if (info->device_info.vk.instance_extensions) {
+		u32 i = 0;
+		info->device_info.vk.instance_extension_count = required_instance_extension_count;
+
+		for (i = 0; i < base_instance_extension_count; ++i)
+			info->device_info.vk.instance_extensions[i] = base_instance_extensions[i];
+
+		info->device_info.vk.instance_extensions[base_instance_extension_count + 0] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+	}
+
+	info->device_info.vk.instance_layer_count = SF_SIZE(validation_layers);
+	info->device_info.vk.instance_layers = validation_layers;
+
+	info->device_info.vk.device_extension_count = SF_SIZE(device_extensions);
+	info->device_info.vk.device_extensions = device_extensions;
+}
