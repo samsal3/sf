@@ -4,7 +4,7 @@ include config.mk
 
 SRC = main.c sf.c sf_vulkan.c
 OBJ = ${SRC:.c=.o} stb_image.o ${PLATFORMOBJ}
-SHADERS = glsl/triangle.vert.spv glsl/triangle.frag.spv
+SHADERS = triangle.vert.spv triangle.frag.spv
 
 all: options sf_main ${SHADERS}
 
@@ -51,10 +51,10 @@ xdg-decoration-unstable-v1-protocol.o: xdg-decoration-unstable-v1-protocol.c
 sf_main: ${OBJ}
 	${CC} -o $@ ${OBJ} ${LDFLAGS}
 
-glsl/triangle.vert.spv: glsl/triangle.vert
+triangle.vert.spv: glsl/triangle.vert
 	${GLSLANG} -V glsl/triangle.vert -o $@
 
-glsl/triangle.frag.spv: glsl/triangle.frag
+triangle.frag.spv: glsl/triangle.frag
 	${GLSLANG} -V glsl/triangle.frag -o $@
 
 clean:

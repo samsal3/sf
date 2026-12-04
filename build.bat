@@ -37,5 +37,5 @@ if "%release%"=="1" set compile=%cl_release%
 :: --- Build Everything -------------------------------------------------------
 %compile% /W0 /c vendor\stb\stb_image.c || exit /b 1
 %compile% /W4 main.c sf.c sf_vulkan.c sf_win32.c stb_image.obj %cl_link% /out:sf_main.exe || exit /b 1
-%glslang% -V glsl\triangle.vert -o glsl\triangle.vert.spv || exit /b 1
-%glslang% -V glsl\triangle.frag -o glsl\triangle.frag.spv || exit /b 1
+%glslang% -V glsl\triangle.vert -o triangle.vert.spv || exit /b 1
+%glslang% -V glsl\triangle.frag -o triangle.frag.spv || exit /b 1

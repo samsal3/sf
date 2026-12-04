@@ -36,11 +36,11 @@ int main(void) {
 	if (!context)
 		goto error;
 
-	vertex_shader = sf_graphics_create_shader_from_file(&arena, context, SF_STRING("shaders/triangle.vert.spv"));
+	vertex_shader = sf_graphics_create_shader_from_file(&arena, context, SF_STRING("triangle.vert.spv"));
 	if (!vertex_shader)
 		goto error;
 
-	fragment_shader = sf_graphics_create_shader_from_file(&arena, context, SF_STRING("shaders/triangle.frag.spv"));
+	fragment_shader = sf_graphics_create_shader_from_file(&arena, context, SF_STRING("triangle.frag.spv"));
 	if (!fragment_shader)
 		goto error;
         
